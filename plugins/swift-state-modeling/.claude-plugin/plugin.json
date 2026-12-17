@@ -1,0 +1,20 @@
+{
+  "name": "swift-state-modeling",
+  "description": "Model Swift view state, domain models and DTOs so invalid combinations cannot be written: enums over Bool pairs, Optional over sentinel cases, associated values for kind-specific fields, exhaustive switches, required init parameters, one fact in one place, and thrown errors instead of a failure nil. Use when adding a Bool, an optional, a .none or .empty case, a kind field, a default: branch or a defaulted parameter.",
+  "version": "1.0.0",
+  "author": {
+    "name": "befortier"
+  },
+  "keywords": [
+    "ios",
+    "swift",
+    "state-modeling",
+    "enum",
+    "optional",
+    "option-set",
+    "associated-values",
+    "exhaustive-switch",
+    "view-state",
+    "domain-model"
+  ]
+}
