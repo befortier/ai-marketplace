@@ -1,6 +1,6 @@
 ---
 name: Use Case Pattern
-description: This skill should be used when the user asks to "create a use case", "add a use case", "implement a use case", "write a use case", "new use case", or when implementing business logic that should be encapsulated as a callable struct conforming to a protocol. Also applies when discussing use case injection, callAsFunction, or the DefaultXxxUseCase naming convention.
+description: Defines the use case pattern — one unit of business logic as a Sendable struct behind a @Mocked protocol, invoked through callAsFunction. Use when the user asks to "create a use case", "add a use case", "implement a use case", "write a use case", "new use case", when deciding whether logic earns a use case, when adding launch or cleanup work, when business logic reads a feature flag, or when discussing use case injection, callAsFunction, or the DefaultXxxUseCase naming convention.
 ---
 
 # Use Case Pattern
@@ -22,6 +22,38 @@ struct DefaultToggleUserReactionUseCase: ToggleUserReactionUseCase {
 }
 ```
 
+### Add, skip, or extend
+
+Read the table top to bottom; the first row that matches wins.
+
+| If the logic… | Then |
+|---|---|
+| belongs to a noun that already has a use case (deleting a thread's files → `DeleteThreadUseCase`) | Extend that use case; don't add a sibling |
+| only loops over another use case | Don't add one; call that use case from its caller |
+| only calls a store or one repository method | Don't add one; inject the store or repository |
+| is ViewModel logic that touches 2+ dependencies | Add one |
+| sits in a client or service and goes beyond one request (a follow-up call, a fan-out, a sync) | Add one; the client keeps one request per method |
+| records an analytics event | Add one; it records where the outcome happens |
+| reads a feature flag that changes behavior | Add one (see [Feature Flags](#feature-flags)) |
+| deletes, prunes or cleans up | Add one |
+| has outcomes the caller branches on | Add one that returns an outcome enum |
+
+An outcome enum names each branch; `nil` means "nothing new applies" and the caller keeps its existing path:
+
+```swift
+enum InsufficientCreditOutcome: Sendable, Equatable {
+    case topUp(TopUpOffer)
+    case paywall(PaywallConfig)
+}
+
+@Mocked
+protocol HandleInsufficientCreditUseCase: Sendable {
+    func callAsFunction() async -> InsufficientCreditOutcome?
+}
+```
+
+To shape a result type (enum, optional or flags), use the `swift-state-modeling:state-modeling` skill.
+
 ## Structure
 
 Every use case consists of two parts:
@@ -31,9 +63,13 @@ Every use case consists of two parts:
 Define a protocol named after the use case's intent (e.g., `ToggleUserReactionUseCase`). The protocol must:
 
 - Inherit from `Sendable`
+- Carry `@Mocked`, so consumers' tests get a generated `ToggleUserReactionUseCaseMock` (see the `swift-mocking` skill)
 - Declare a single `callAsFunction()` method with the appropriate signature
 
 ```swift
+import Mocking
+
+@Mocked
 protocol ToggleUserReactionUseCase: Sendable {
     func callAsFunction(for userId: String) async throws
 }
@@ -67,22 +103,108 @@ struct DefaultToggleUserReactionUseCase: ToggleUserReactionUseCase {
 }
 ```
 
+## Narrow Dependencies
+
+A use case takes the members it uses (a store, a lock slot), never the container that holds them. Its designated `init` takes every dependency as a required parameter, with no default values. A `+Init` file in the app reads the members off the container:
+
+```swift
+// Don't: a hard dependency on the whole container
+struct DefaultDiscardDraftsUseCase: DiscardDraftsUseCase {
+    private let container: DraftsContainer
+}
+
+// Do: only the members it uses
+struct DefaultDiscardDraftsUseCase: DiscardDraftsUseCase {
+    private let store: any DraftStore
+    private let files: any DraftFileStore
+
+    init(store: any DraftStore, files: any DraftFileStore) {
+        self.store = store
+        self.files = files
+    }
+}
+
+// DefaultDiscardDraftsUseCase+Init.swift (app target)
+extension DefaultDiscardDraftsUseCase {
+    init(container: DraftsContainer) {
+        self.init(store: container.store, files: container.files)
+    }
+}
+```
+
+## Feature Flags
+
+Read the flag once, first, as an injected `Bool`. Take a `@Sendable () -> Bool` instead when the flag can flip after the use case is built. Every other dependency is injected non-optional: the flag decides whether a dependency is used, never whether it exists. Composition reads the flag source and passes the value (see the `ios-composition` skill).
+
+```swift
+struct DefaultSyncProjectUseCase: SyncProjectUseCase {
+    private let isEnabled: @Sendable () -> Bool    // the flag can flip after launch
+    private let repository: any ProjectRepository  // never `(any ProjectRepository)?`
+
+    init(isEnabled: @escaping @Sendable () -> Bool, repository: any ProjectRepository) {
+        self.isEnabled = isEnabled
+        self.repository = repository
+    }
+
+    func callAsFunction(projectId: String) async throws {
+        guard isEnabled() else { return }
+        try await repository.sync(projectId: projectId)
+    }
+}
+```
+
+## Stream Use Cases
+
+- **One stream per question.** When nothing applies, the stream finishes. Don't pair a `Check<Thing>UseCase` with a `Get<Thing>StreamUseCase`.
+- **One observer per responsibility.** A new job gets its own listener use case. Don't add a second job to an existing listener.
+
+## Bootstrap Use Cases
+
+Launch or cleanup work is a bootstrap use case that the app calls at session start, grouped by purpose: one `SweepStaleFilesUseCase` runs every sweep. Never start this work from a ViewModel or the app delegate.
+
+The session's bootstrap use case runs every step. Its `callAsFunction()` is sync and `@MainActor`: it starts one task per step and returns. Each step latches in its own owner, so a repeat call is a no-op:
+
+```swift
+@Mocked
+protocol BootstrapSessionUseCase: Sendable {
+    @MainActor func callAsFunction()
+}
+
+struct DefaultBootstrapSessionUseCase: BootstrapSessionUseCase {
+    private let bootstrapFeed: any BootstrapFeedUseCase
+    private let sweepStaleFiles: any SweepStaleFilesUseCase  // one use case for every sweep
+
+    init(bootstrapFeed: any BootstrapFeedUseCase, sweepStaleFiles: any SweepStaleFilesUseCase) {
+        self.bootstrapFeed = bootstrapFeed
+        self.sweepStaleFiles = sweepStaleFiles
+    }
+
+    @MainActor
+    func callAsFunction() {
+        Task { [bootstrapFeed] in await bootstrapFeed() }
+        Task(priority: .utility) { [sweepStaleFiles] in await sweepStaleFiles() }
+    }
+}
+```
+
 ## Key Rules
 
-1. **Protocol first** — always define a protocol for the use case.
+1. **Protocol first** — always define a `@Mocked` protocol for the use case.
 2. **Sendable** — both the protocol and the struct must be `Sendable`.
 3. **Struct, not class** — use cases are value types.
 4. **`callAsFunction()`** — the single entry point. This enables clean call-site syntax.
 5. **Earn its keep** — `callAsFunction` does more than forward to a single dependency (see above).
 6. **Inject by intent** — consumers receive the use case named by its purpose, not its implementation.
 7. **Naming** — protocol: `VerbNounUseCase` (e.g., `ToggleUserReactionUseCase`). Implementation: `DefaultVerbNounUseCase`. Stream getters: `Get<Thing>StreamUseCase` (e.g., `GetActiveOrdersStreamUseCase`), still invoked via `callAsFunction()`.
+8. **Narrow, required dependencies** — the designated `init` takes the members it uses, each required; no containers, no default values.
 
 ## Injection and Invocation
 
 Inject use cases by their protocol, named after their intent:
 
 ```swift
-struct SomeViewModel {
+@MainActor
+final class SomeViewModel: ObservableObject {
     private let toggleUserReaction: any ToggleUserReactionUseCase
 
     init(toggleUserReaction: any ToggleUserReactionUseCase) {
@@ -103,11 +225,13 @@ Infrastructure helpers are use cases too — the pattern isn't limited to featur
 
 ## Checklist
 
-- [ ] Protocol defined with `Sendable` conformance
+- [ ] Protocol defined with `Sendable` conformance and `@Mocked`
 - [ ] Protocol declares `callAsFunction()` as its single method
-- [ ] `callAsFunction` owns a real job — not a one-line pass-through
+- [ ] `callAsFunction` owns a real job — not a one-line pass-through, and no existing use case owns the noun
 - [ ] Implementation is a `struct` prefixed with `Default`
 - [ ] Implementation conforms to `Sendable`
-- [ ] Dependencies injected via `init`
+- [ ] Dependencies injected via `init`: required, narrow members, never a container
+- [ ] A feature flag is read once, first, from an injected `Bool` or closure
+- [ ] Launch or cleanup work is started by the session's bootstrap use case
 - [ ] Consumers inject the use case by its protocol type, named by intent
 - [ ] Call site invokes the use case directly (e.g., `toggleUserReaction(...)`)
