@@ -2,6 +2,13 @@
 
 Data Transfer Objects decode API responses into typed Swift structs. They mirror the API shape exactly — no normalization, no logic.
 
+## Contents
+- Core Shape
+- Where It Lives
+- CodingKeys
+- Rules
+- Testing — only DTOs with custom keys or decoding
+
 ## Core Shape
 
 ```swift
@@ -12,6 +19,7 @@ public struct PointPassLandingDTO: Decodable, Sendable, Hashable {
     public let rewards: [RewardDTO]
     public let status: String          // NOT an enum — backward compat
     public let imageURL: String?       // String, not URL — parse in mapper
+    public let startDate: String       // String, not Date — parse in mapper
 }
 
 public struct ProgressDTO: Decodable, Sendable, Hashable {
@@ -69,52 +77,37 @@ public struct OfferDetailDTO: Decodable, Sendable, Hashable {
 | Optional for nullable API fields | Matches API contract exactly |
 | `Sendable + Hashable` | Concurrency-safe, usable as dictionary keys |
 | One file per type in `DTO/` | Types stay findable; diffs stay per-type |
+| Decoding test only with custom keys or `init(from:)` | Plain decoding is the compiler's job |
 
 ## Testing
 
-Write a deserialization test that decodes a JSON fixture into the DTO, verifying all fields round-trip correctly:
+Write a decoding test only when the DTO has custom `CodingKeys` or a custom `init(from:)`. Plain field decoding is `Decodable`'s job; skip it. The test decodes a JSON fixture and checks the mapped keys and the null optionals:
 
 ```swift
 @Suite
-struct PointPassLandingDTOTests {
-    @Test("decodes complete JSON response")
-    func decodesComplete() throws {
-        let json = """
-        {
-            "season_id": "s1",
-            "title": "Season 1",
-            "status": "active",
-            "image_url": "https://example.com/img.png",
-            "progress": { "current": 3, "total": 10 },
-            "rewards": [{ "id": "r1", "type": "points", "value": 500, "title": "Bonus" }]
-        }
-        """.data(using: .utf8)!
+struct OfferDetailDTOTests {
+    @Test("decodes snake_case keys")
+    func decodesKeys() throws {
+        let json = Data("""
+        { "offer_id": "o1", "points_award": 500, "deep_link_url": "https://example.com/o1" }
+        """.utf8)
 
-        let dto = try JSONDecoder().decode(PointPassLandingDTO.self, from: json)
+        let dto = try JSONDecoder().decode(OfferDetailDTO.self, from: json)
 
-        #expect(dto.seasonID == "s1")
-        #expect(dto.title == "Season 1")
-        #expect(dto.status == "active")
-        #expect(dto.progress.current == 3)
-        #expect(dto.rewards.count == 1)
+        #expect(dto.offerID == "o1")
+        #expect(dto.pointsAward == 500)
+        #expect(dto.deepLinkURL == "https://example.com/o1")
     }
 
-    @Test("decodes with null optional fields")
-    func decodesNulls() throws {
-        let json = """
-        {
-            "season_id": "s1",
-            "title": "Season 1",
-            "status": "active",
-            "image_url": null,
-            "progress": { "current": 0, "total": 0 },
-            "rewards": []
-        }
-        """.data(using: .utf8)!
+    @Test("decodes a null optional field")
+    func decodesNull() throws {
+        let json = Data("""
+        { "offer_id": "o1", "points_award": 500, "deep_link_url": null }
+        """.utf8)
 
-        let dto = try JSONDecoder().decode(PointPassLandingDTO.self, from: json)
+        let dto = try JSONDecoder().decode(OfferDetailDTO.self, from: json)
 
-        #expect(dto.imageURL == nil)
+        #expect(dto.deepLinkURL == nil)
     }
 }
 ```

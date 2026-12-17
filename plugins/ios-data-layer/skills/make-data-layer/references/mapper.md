@@ -2,6 +2,15 @@
 
 Mappers convert DTOs into domain models. This is where raw API strings become typed enums, optional strings become URLs, and invalid data gets filtered or throws.
 
+## Contents
+- Planning Phase — the field-by-field plan to present first
+- Core Shape
+- Where It Lives
+- Composing Sub-Mappers — required init params + `+Init.swift`
+- Error Handling
+- Naming / Rules
+- Testing
+
 ## Planning Phase
 
 Before generating mapper code, **present a field-by-field mapping plan** to the user. Any DTO field that requires a transformation that can fail (Date, URL, enum, etc.) must be called out with a proposed failure strategy:
@@ -38,7 +47,7 @@ public struct PointPassLandingMapper: PointPassLandingMapping {
     public init() {}
 
     public func map(_ dto: PointPassLandingDTO) throws -> PointPassLanding {
-        guard let startDate = DateFormatter.iso8601.date(from: dto.startDate) else {
+        guard let startDate = try? Date(dto.startDate, strategy: .iso8601) else {
             throw PointPassLandingMappingError.invalidDate(dto.startDate)
         }
 
@@ -100,7 +109,7 @@ Wire/
 
 ## Composing Sub-Mappers
 
-Inject dependent mappers via init for testability:
+Inject dependent mappers through the designated init. Every one is required, with no default values; a convenience init in `<Type>+Init.swift` supplies the defaults:
 
 ```swift
 public struct QuestSectionMapper: QuestSectionMapping {
@@ -108,11 +117,18 @@ public struct QuestSectionMapper: QuestSectionMapping {
     private let tieredQuestMapper: any TieredQuestMapping
 
     public init(
-        basicQuestMapper: any BasicQuestMapping = BasicQuestMapper(),
-        tieredQuestMapper: any TieredQuestMapping = TieredQuestMapper()
+        basicQuestMapper: any BasicQuestMapping,
+        tieredQuestMapper: any TieredQuestMapping
     ) {
         self.basicQuestMapper = basicQuestMapper
         self.tieredQuestMapper = tieredQuestMapper
+    }
+}
+
+// QuestSectionMapper+Init.swift
+extension QuestSectionMapper {
+    public init() {
+        self.init(basicQuestMapper: BasicQuestMapper(), tieredQuestMapper: TieredQuestMapper())
     }
 }
 ```
@@ -149,7 +165,7 @@ public enum PointPassLandingMappingError: Error, Hashable {
 | String→enum here, not in DTO | DTOs stay stable; mapper absorbs change |
 | `?? .fallback` not `?? .specificCase` | Single source of truth for soft defaults |
 | `compactMap` for optional items | Gracefully skip invalid collection entries |
-| Defaults in init | Callers don't need to wire sub-mappers manually |
+| Required init params; defaults in `+Init.swift` | Every dependency is visible where it is wired; callers still get a one-line init |
 | Present mapping plan before generating | User can intervene on terminal vs soft-default decisions |
 
 ## Testing

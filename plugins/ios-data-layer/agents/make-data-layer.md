@@ -59,7 +59,7 @@ Available references:
    - Existing `NetworkService` usage or conformances to understand naming patterns
    - Folder structure conventions in the package
    - Any existing services or repositories to understand naming patterns
-   - Whether `swift-async-algorithms` is already a dependency in `Package.swift` (needed for `combineLatest`/`chain` in ViewModels that observe multiple stores)
+   - Whether `swift-async-algorithms` is already a dependency in `Package.swift` (needed for `combineLatest`/`chain` in `Get<Thing>StreamUseCase`s that join stores — see the `ios-join-async-stream` skill)
 
 Present what you found and confirm the domain name and package location with the user.
 
@@ -71,7 +71,7 @@ Present what you found and confirm the domain name and package location with the
    - Use `String` for URLs, enums, status fields
    - No Swift enums in DTOs
 3. Present the DTO to the user for approval
-4. On approval, generate the file + its deserialization test
+4. On approval, generate the file, plus a decoding test only if it has custom `CodingKeys` or `init(from:)`
 5. Wait for user confirmation before moving on
 
 ### Phase 2: Domain Model
@@ -102,6 +102,7 @@ Present what you found and confirm the domain name and package location with the
 2. Propose the service protocol and implementation
    - Inject `any NetworkService` from NetworkKit (found in Phase 0)
    - Define a `Get<Domain>Endpoint` (or Post/Delete) conforming to the appropriate marker protocol
+   - Tuned values (page limits) are request params with a package `static let default`; GET retry uses the network layer's per-request policy
 3. Present to the user for approval
 4. On approval, generate the service files + endpoint type(s) + tests
 5. Wait for user confirmation before moving on
@@ -112,6 +113,8 @@ Present what you found and confirm the domain name and package location with the
 2. Propose the store protocol and actor implementation
    - Use `AsyncStream.makeStream(of:)` pattern
    - Determine if it's a single-value store or collection store based on the domain
+   - Members are streams and named mutations only; state streams `.bufferingNewest(1)`, event streams `.unbounded`
+   - Inject `UserDefaults` / file-system roots; never `.standard` or `.default`
    - If the store is persistent (record-backed), also read the `record-mapping.md` reference and propose the two-way record mapper
 3. Present to the user for approval
 4. On approval, generate the store files + tests
@@ -122,6 +125,8 @@ Present what you found and confirm the domain name and package location with the
 1. Read the `repository.md` reference
 2. Propose the repository protocol and implementation
    - Wire together the service, mapper, and store from previous phases
+   - The designated init takes all of them with no default values; defaults go in `Default<Domain>Repository+Init.swift`
+   - Expose only the operations a consumer calls today
 3. Present to the user for approval
 4. On approval, generate the repository files + tests
 5. Confirm completion

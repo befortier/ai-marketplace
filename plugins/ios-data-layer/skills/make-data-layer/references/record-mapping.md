@@ -2,6 +2,14 @@
 
 Persistent stores convert between storage records (Realm objects, managed objects) and domain models. One mapper type owns **both** directions.
 
+## Contents
+- Core Shape
+- Both Directions on One Type
+- Kind Strings Are Shared Raw-Value Enums
+- Encode Failures Throw — the use case records the event
+- Mocking / Rules
+- Testing
+
 ## Core Shape
 
 ```swift
@@ -73,15 +81,29 @@ enum ItemKindRecordValue: String {
 
 Never write `record.kind = "standard"` in the encode path and `switch record.kind { case "standard": ... }` in the decode path.
 
-## Encode Failures Are Analytics Events
+## Encode Failures Throw
 
-When encoding for storage can fail (e.g. JSON-encoding a payload field), don't swallow it — record an analytics event at the store and skip the write, so the failure is visible in production:
+When encoding for storage can fail (e.g. JSON-encoding a payload field), don't swallow it. The store skips the write and throws a typed error; the calling use case records the analytics event, so the failure is visible in production. Stores never log.
 
 ```swift
+enum ItemRecordError: Error {
+    case encodeFailed(id: Item.ID, underlying: any Error)
+}
+
+// Store — throws, never logs
+let record: ItemRecord
 do {
-    realm.add(try mapper.record(from: model), update: .modified)
+    record = try mapper.record(from: model)
 } catch {
-    analytics.recordEncodeFailure(id: model.id, error: error)
+    throw ItemRecordError.encodeFailed(id: model.id, underlying: error)
+}
+realm.add(record, update: .modified)
+
+// Calling use case — records the event, then goes on without the write
+do {
+    try await store.upsert(item)
+} catch ItemRecordError.encodeFailed(let id, let underlying) {
+    analytics.recordEncodeFailure(id: id, error: underlying)
 }
 ```
 
@@ -96,7 +118,7 @@ Records are thread-confined, so the mapping protocol can't be checked `Sendable`
 | One mapper owns both directions | Split directions drift apart silently |
 | Protocol + struct — never `init(record:)` extensions | Keeps conversion injectable and testable |
 | Kind strings via shared raw-value enums | Write and parse can't diverge |
-| Encode failures are analytics events, not swallowed | Dropped writes must be visible in production |
+| Encode failures throw `<X>RecordError.encodeFailed`; the use case records the event | Stores never log; dropped writes stay visible in production |
 | `@Mocked(sendableConformance: .unchecked)` with a rationale comment | Records are thread-confined; the compiler can't check it |
 
 ## Testing

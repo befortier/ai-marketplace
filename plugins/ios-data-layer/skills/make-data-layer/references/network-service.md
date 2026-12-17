@@ -2,6 +2,13 @@
 
 Each domain gets its own service — a stateless struct that hits the API and returns DTOs.
 
+## Contents
+- Core Shape
+- Endpoints
+- Request Policy — tuned values on the request, retry at the infra level
+- Where It Lives / Naming / Rules
+- Testing
+
 ## Core Shape
 
 Feature services inject `NetworkService` from NetworkKit and define their own endpoint types:
@@ -53,6 +60,30 @@ struct GetPointPassDetailsEndpoint: GetEndpoint {
 
 **Scan the target package** for `NetworkService` usage and the project's `BaseURL` cases before generating. If NetworkKit is not present, use the `create-network-layer` agent to scaffold it first.
 
+## Request Policy
+
+**A tuned value rides on the request.** A value tuned per caller or remotely (a page limit, a batch size) is a request parameter at every layer: service, repository, use case. It is never an init parameter or a static read in a leaf. The package owns the type and its default:
+
+```swift
+public struct RewardPageLimit: Sendable, Hashable {
+    public let value: Int
+    public init(value: Int) { self.value = value }
+    public static let `default` = RewardPageLimit(value: 50)
+}
+
+// Each layer takes it per request
+func getRewards(after cursor: String?, limit: RewardPageLimit) async throws -> RewardPageDTO  // service
+func loadRewards(after cursor: String?, limit: RewardPageLimit) async throws -> RewardPage    // repository
+```
+
+The app supplies the live value at composition (for example a `@Sendable () -> RewardPageLimit` that reads remote config and falls back to `.default`). The use case at the top of the chain calls it and passes the result down.
+
+**Retry is infra policy.** The network layer runs the retry loop once, selected by a per-request policy parameter. A service never loops itself. Only GET requests take it: a retried write can post twice. The policy is a value type with static presets (`.transient`), declared once in the network layer. If the network layer has no such parameter, add it there.
+
+```swift
+try await networkService.fetch(from: GetPointPassLandingEndpoint(), retry: .transient)
+```
+
 ## Where It Lives
 
 ```
@@ -81,10 +112,12 @@ Endpoint naming: `Get<Resource>Endpoint`, `Post<Resource>Endpoint`, `Delete<Reso
 | One service per domain | Prevents god-service bloat |
 | Inject `any NetworkService` | Mockable in tests without touching HTTP |
 | One endpoint type per call | Keeps request configs explicit and testable |
+| Tuned values are request params with a package `static let default` | One default; the live value comes from composition |
+| Retry through the network layer's per-request policy, GET only | Solved once; a write never double-posts |
 
 ## Testing
 
-Verify the correct endpoint is built and `NetworkService` is called:
+Assert the endpoint the service passed, not only that `NetworkService` was called:
 
 ```swift
 @Suite
@@ -103,9 +136,9 @@ struct RemotePointPassServiceTests {
 
         let result = try await sut.getLanding()
 
-        #expect(networkServiceMock._fetch.callCount == 1)
-        let endpoint = networkServiceMock._fetch.lastInvocation?.endpoint as? GetPointPassLandingEndpoint
-        #expect(endpoint != nil)
+        let invocation = try #require(networkServiceMock._fetch.lastInvocation)
+        let endpoint = try #require(invocation.endpoint as? GetPointPassLandingEndpoint)
+        #expect(endpoint.path == "/api/v1/pointpass/landing")
         #expect(result == expectedDTO)
     }
 
