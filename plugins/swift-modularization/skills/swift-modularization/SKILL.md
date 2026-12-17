@@ -1,6 +1,6 @@
 ---
 name: swift-modularization
-description: Conventions for structuring a Swift app into SwiftPM packages — infrastructure vs domain clusters, Live/non-Live splits for injection, dependency direction, and a thin composition root. Use when organizing modules or deciding where code lives.
+description: Conventions for structuring a Swift app into SwiftPM packages — infrastructure vs domain clusters, Live/non-Live splits for injection, dependency direction, and a thin composition root. Use when organizing modules or deciding where code lives, including where a logger, a feature's analytics events, source-specific code in a shared package, or a cross-cutting behavior such as retry or upload reuse belongs.
 ---
 
 # Swift Modularization
@@ -27,14 +27,26 @@ private helper, a nested enum, the type's own `extension`s — but a second top-
 that stands on its own gets its own file. If a file accretes unrelated types, split it.
 This keeps types findable by filename and packages reviewable by directory.
 
+## Where code lives
+
+The app target only composes. Code that does work lives in the package that owns it.
+
+| Bad | Good |
+|---|---|
+| Infra (a logger, an analytics client, a file-system wrapper) written in the app target | An infrastructure package; the app target only wires it |
+| A feature's analytics events or its recorder defined in the app target | The package whose code records them owns the events and the recorder protocol |
+| Source-specific code (one provider's fetch, auth or mapping) inside a shared package | A `<Source><Domain>Data` target that conforms to the shared package's protocols → [domain-clusters.md](references/domain-clusters.md) |
+| A cross-cutting behavior (reuse, content keys, retry) flag-checked and wired at each product call site, or keyed on a feature type | The infra layer owns it behind one flag, keyed by a protocol the caller conforms to → [infrastructure-packages.md](references/infrastructure-packages.md) |
+
 ## Where to look
 
 Open the reference for what you're doing:
 
-- **An infrastructure capability and its abstraction / `Live` target split** →
+- **An infrastructure capability and its abstraction / `Live` target split, or a
+  cross-cutting behavior every caller should get for free** →
   [references/infrastructure-packages.md](references/infrastructure-packages.md)
 - **Slicing a product domain into targets (Data / UI / per-experience) within one
-  package, and the dependency direction between them** →
+  package, the dependency direction between them, and one target per source** →
   [references/domain-clusters.md](references/domain-clusters.md)
 - **Authoring a package that exposes multiple targets/products** →
   [references/package-new-package.md](references/package-new-package.md)

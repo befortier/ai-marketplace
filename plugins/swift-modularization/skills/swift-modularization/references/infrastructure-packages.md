@@ -1,5 +1,12 @@
 # Infrastructure packages
 
+## Contents
+- What counts as infrastructure
+- One package per capability
+- The abstraction / `Live` split
+- When to split (and when not to)
+- Infra behavior lives in the infra layer (reuse, keys, retry)
+
 ## What counts as infrastructure
 
 A cross-cutting technical capability that is provider- and domain-agnostic — nothing
@@ -51,3 +58,57 @@ dependency, give it the abstraction + `Live` target pair. If nothing needs to in
 (e.g. pure `Sendable` utilities), a single target is enough. Add the `Live` target when a
 real consumer or test requires injection, not speculatively — but it stays a target in
 the same area package either way.
+
+## Infra behavior lives in the infra layer
+
+A cross-cutting behavior (reuse an earlier upload, content/fingerprint keys, retry) belongs
+to the infra type every caller already goes through. Product code only opts in.
+
+| Bad | Good |
+|---|---|
+| Each product call site checks the flag, then reuses or uploads | The infra type checks the flag once, at the top of its entry point; off runs today's path |
+| The infra keys items on a feature type (`DraftRecording`) | The infra abstraction declares a protocol; the caller's type conforms and supplies the key |
+| Each service copies a retry loop | One loop in the transport; the request carries a policy (`retry: .transient`) |
+| A downstream layer checks the same flag again | One read, where the behavior lives |
+
+```swift
+// Uploading (abstraction target): a caller opts in by conforming.
+public protocol Uploadable: Sendable {
+    var fileURL: URL { get }
+    var reuseKey: String? { get }  // nil: never reused
+}
+
+public protocol Uploading: Sendable {
+    func upload(_ item: some Uploadable) async throws -> RemoteFileID
+}
+```
+
+```swift
+// UploadingLive: the only type that knows about reuse.
+// UploadReuseStoring is its Sendable key → file-ID store.
+public struct ReusingUploader: Uploading {
+    private let base: any Uploading
+    private let store: any UploadReuseStoring
+    private let isReuseEnabled: Bool  // read once at composition
+
+    public init(base: any Uploading, store: any UploadReuseStoring, isReuseEnabled: Bool) {
+        self.base = base
+        self.store = store
+        self.isReuseEnabled = isReuseEnabled
+    }
+
+    public func upload(_ item: some Uploadable) async throws -> RemoteFileID {
+        guard isReuseEnabled, let key = item.reuseKey else {
+            return try await base.upload(item)  // flag off: today's path
+        }
+        if let id = try await store.fileID(for: key) { return id }
+        let id = try await base.upload(item)
+        try await store.save(id, for: key)
+        return id
+    }
+}
+```
+
+The feature conforms once (`extension Recording: Uploadable`) and every call site stays
+`try await uploader.upload(recording)`. A new caller gets reuse by conforming, and removing
+the flag later touches one file.
