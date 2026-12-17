@@ -1,6 +1,6 @@
 ---
 name: swift-mocking
-description: Guidance on the swift-mocking package (@Mocked macro) for generating test mocks from protocols in Swift. Use when mocking protocols, stubbing dependencies, or asserting on invocations in Swift unit tests.
+description: Guidance on the swift-mocking package (@Mocked macro) for generating test mocks from protocols in Swift. Use when mocking protocols, stubbing dependencies, asserting on invocations in Swift unit tests, setting up a package for @Mocked, or choosing between a generated mock and a handwritten fake.
 ---
 
 # Swift Mocking
@@ -45,6 +45,28 @@ let call = try #require(mock._retrieveCredentials.lastInvocation)
 #expect(mock._retrieveCredentials.callCount == 1)
 ```
 
+## Package Setup
+
+Mocks compile only where `SWIFT_MOCKING_ENABLED` is defined. Without it, tests fail with
+"cannot find `TokenRepositoryMock` in scope". In `Package.swift`, give every target that
+declares `@Mocked` protocols, and its test target, the `Mocking` product and the define:
+
+```swift
+.target(
+    name: "Auth",
+    dependencies: [.product(name: "Mocking", package: "swift-mocking")],
+    swiftSettings: [.define("SWIFT_MOCKING_ENABLED", .when(configuration: .debug))]
+),
+.testTarget(
+    name: "AuthTests",
+    dependencies: ["Auth", .product(name: "Mocking", package: "swift-mocking")],
+    swiftSettings: [.define("SWIFT_MOCKING_ENABLED", .when(configuration: .debug))]
+),
+```
+
+In an Xcode app target, add `SWIFT_MOCKING_ENABLED` to the Debug configuration's Active
+Compilation Conditions.
+
 ## Core API
 
 Each protocol member generates a `_member` handle on the mock.
@@ -71,6 +93,12 @@ mock._method.returnedValues                     // values returned
 Assert on `lastInvocation` / `invocations` (deep input verification) — never assert on
 call count alone.
 
+**No-argument methods have no `invocations`.** Their handles
+(`MockVoidNonParameterizedMethod`, `MockReturningNonParameterizedMethod` and the
+async/throwing variants) expose `callCount` (plus `returnedValues` or `thrownErrors`), but no
+`invocations` or `lastInvocation`: there are no arguments to record. For these methods,
+`callCount` is the assertion.
+
 ## Beyond the basics → references
 
 | Topic | Read |
@@ -80,8 +108,17 @@ call count alone.
 
 ## Guidelines
 
-- **`@Mocked` by default.** Only hand-write a mock (`@MockedMembers`) when the macro
-  can't apply — e.g. protocol inheritance. See references/advanced-mocks.md.
+- **`@Mocked` by default.** Pick the test double by what the test needs:
+
+  | The test needs… | Use |
+  |---|---|
+  | Stubbed returns, thrown errors, argument checks | The generated `<Protocol>Mock` |
+  | A mock of a protocol that inherits another (the macro can't apply) | A hand-written `@MockedMembers` mock (references/advanced-mocks.md) |
+  | Control over timing: a stream gate the test opens, or a signal on the second `next()` | A handwritten fake in the test target |
+
+- **Test doubles live in test targets.** A hand-written protocol implementation that exists
+  only for tests (an `InMemoryXManifest`, an `XServiceStub`) does not go in a production
+  target: give the protocol `@Mocked` and use the generated mock.
 - **Prefer checked implementations** (`.returns`/`.invokes`). Use the `unchecked`
   variants only for genuinely non-`Sendable` types.
 - **Reset static mocks** between tests: `SomeMock.resetMockedStaticMembers()`.
@@ -89,9 +126,13 @@ call count alone.
 
 ## Common Mistakes
 
-- **Asserting only `callCount`.** Verify arguments via `lastInvocation`/`invocations`.
+- **Asserting only `callCount` on a method that takes arguments.** Verify arguments via
+  `lastInvocation`/`invocations`.
 - **Reaching for a manual mock first.** `@Mocked` covers almost everything; manual
   mocks are the fallback.
+- **A test-only fixture in a production target.** Mock the protocol with `@Mocked` instead.
+- **No `SWIFT_MOCKING_ENABLED` define** in the target's `swiftSettings`: the mock never
+  compiles.
 - **Using `unchecked` returns/invokes by habit.** They're only for non-`Sendable` types.
 - **Forgetting `resetMockedStaticMembers()`** — static stubs leak across tests.
 - **No `#if SWIFT_MOCKING_ENABLED` guard** around hand-written mocks.
