@@ -66,7 +66,7 @@ case .success(let content):
 case .failure(let error):
     ErrorView(
         viewState: error,
-        onRetry: { Task { await viewModel.retry() } }
+        onRetry: { loadAttempt += 1 }   // restarts .task(id: loadAttempt)
     )
 }
 ```
@@ -102,6 +102,8 @@ struct ErrorView: View {
     }
 }
 ```
+
+`ErrorViewState` always carries `retryButtonTitle`, and the error view always shows Retry, even when a retry is unlikely to help. Improve the copy; never remove the button, so the user is never left with no way forward.
 
 The domain error is mapped to `ErrorViewState` in the Mapper layer (see [mapper.md](mapper.md)) — the view never inspects a raw error, just as it never inspects a raw domain model. See [view-state.md](view-state.md#the-failure-case-is-a-view-state) for where the failure view state lives in the hierarchy.
 

@@ -4,6 +4,13 @@ Use this variant when a feature is a **single multi-step flow driven by one View
 
 The per-screen shape (the rest of this skill) applies everywhere else.
 
+## Contents
+
+- [When to Use](#when-to-use)
+- [Shape](#shape)
+- [Folder Layout](#folder-layout)
+- [Rules](#rules)
+
 ## When to Use
 
 - The flow is one contiguous session; the user moves forward/backward through internal phases rather than navigating to separate screens.
@@ -23,7 +30,7 @@ public final class MyFlowViewModel: ObservableObject {
 
     private var phase: InternalPhase = .intro
     private let contextStore: ContextStore
-    private let mapper: MyFlowViewStateMapper
+    private let mapper: any MyFlowViewStateMapping
 
     public func handle(_ action: MyFlowAction) {
         // mutate contextStore / phase, then recompute
@@ -106,19 +113,21 @@ The ViewModel takes `onAction: (MyFlowNavigationDestination) async -> Void` and 
 
 ### An in-memory ContextStore
 
-Accumulated user input across phases lives in a store held by the ViewModel — not in views, not in each step's `@State`.
+Accumulated user input across phases lives in a store held by the ViewModel — not in views, not in each step's `@State`. The VM calls it synchronously inside `handle()`, so it is a lock, not an actor. `Synchronization.Mutex` needs iOS 18; below that use `OSAllocatedUnfairLock(initialState:)` + `withLock`, never held across `await`; an `actor` for async state.
 
 ```swift
-// Thread-safe via Mutex (not an actor) — the VM calls it synchronously inside handle()
+import os
+
 final class ContextStore: Sendable {
-    private let mutex = Mutex<[String: AnswerValue]>([:])
+    // AnswerValue is Sendable: the withLock body is @Sendable.
+    private let answersLock = OSAllocatedUnfairLock<[String: AnswerValue]>(initialState: [:])
 
     func set(_ value: AnswerValue, for key: String) {
-        mutex.withLock { $0[key] = value }
+        answersLock.withLock { $0[key] = value }
     }
 
     func answers() -> [String: AnswerValue] {
-        mutex.withLock { $0 }
+        answersLock.withLock { $0 }
     }
 }
 ```
@@ -137,7 +146,8 @@ Sources/MyFlow/
     ├── MyFlow/                      # Engine core (VM + ViewState + mapper + internals)
     │   ├── MyFlowRunViewModel.swift
     │   ├── MyFlowViewState.swift
-    │   ├── MyFlowViewStateMapper.swift
+    │   ├── MyFlowViewStateMapping.swift
+    │   ├── DefaultMyFlowViewStateMapper.swift
     │   ├── MyFlowAction.swift
     │   ├── InternalPhase.swift
     │   └── ContextStore.swift
@@ -180,6 +190,6 @@ Sources/MyFlow/
 | Internal phase enum never published | Phase is an impl detail; the mapper folds it into the view state |
 | `@ViewBuilder` switch, no `AnyView` | Type-safe dispatch; SwiftUI can optimize concrete types |
 | Actions carry intent, not ViewState | The ViewModel resolves intent → state; views stay dumb |
-| `ContextStore` via `Mutex`, not actor | VM calls it synchronously inside `handle()` |
+| `ContextStore` via `OSAllocatedUnfairLock`, not actor | VM calls it synchronously inside `handle()`; `Mutex` needs iOS 18 |
 | `.unknown` on every server-driven enum | Forward-compat: new server payload must not crash old client |
 | Single exit → payload-free closure, multi-exit → `NavigationDestination` | Don't wrap one case in an enum |
