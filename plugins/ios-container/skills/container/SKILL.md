@@ -1,12 +1,12 @@
 ---
 name: container
-description: Defines the container pattern — a Sendable holder with no functions and mutable state behind a Mutex, holding a domain's scope-lived in-memory state (a store/cache or a live subscription). Use when creating a container, deciding where to hold in-memory state, or choosing between holding state versus composing a stateless dependency on access.
+description: Defines the container pattern — a Sendable holder with no functions and mutable state behind a lock, holding a domain's scope-lived in-memory state (a store/cache or a live subscription). Use when creating a container, deciding where to hold in-memory state, or choosing between holding state versus composing a stateless dependency on access.
 ---
 
 # Container Pattern
 
 A **container** is the `Sendable` *holder* of a domain's scope-lived in-memory state. It has
-no functions, does no composition, and keeps any mutable state behind a `Mutex`. It exists
+no functions, does no composition, and keeps any mutable state behind a lock. It exists
 for exactly one reason: some state has a *lifetime* and must be **held** in memory for that
 lifetime. The container is what holds it.
 
@@ -39,10 +39,17 @@ of them is not a container.
    It exposes the held state; it does not add methods of its own. It also does NO work in
    `init` — `init` only stores the dependencies passed to it. Any logic (starting a
    subscription, seeding a cache) belongs in a bootstrap use case, not the container.
-5. **Is `Sendable`.** A container is shared across the scope's flows and concurrency
-   domains; it must be `Sendable`.
-6. **Mutable state is protected via a mutex.** Any mutable state the container holds is
-   guarded by a `Mutex` (Swift `Synchronization`). No unsynchronized `var`.
+5. **Is `Sendable`, not `@MainActor`.** A container is shared across the scope's flows and
+   concurrency domains; it must be `Sendable`. No `@MainActor` on non-UI holders, stores
+   or analytics recorders: their safety comes from a lock or an `actor`, not main-actor
+   isolation.
+6. **Mutable state is protected via a lock.** Any mutable state the container holds is
+   guarded by a lock. No unsynchronized `var`. `Synchronization.Mutex` needs iOS 18; below
+   that use `OSAllocatedUnfairLock(initialState:)` + `withLock`, never held across `await`;
+   an `actor` for async state. The `withLock` body is `@Sendable`, so captured values must
+   be `Sendable`; a `withLockUnchecked` call needs a `// Safety:` comment.
+7. **Holds no other container.** A container never holds or depends on another container.
+   The scope holds containers side by side.
 
 ## Decision guide — do I need a container?
 
@@ -52,6 +59,7 @@ Ask one question: **does this thing carry in-memory state with a lifetime?**
 |------------------------------------------------------------|-------------------------|
 | An in-memory store / cache (holds values in memory)        | **Yes** — this is the held state |
 | A subscription that must stay alive for the scope          | **Yes** — hold it for the scope's duration |
+| A process-wide flag or phase (running / idle)              | **Yes** — a locked value on the domain's existing container, not a new store type |
 | A stateless repository (a struct, no held state)           | **No** — compose on access |
 | A stateless use case / service struct                      | **No** — compose on access |
 | Anything you build, hand off, and forget                   | **No** — that's a composer's output |
@@ -76,17 +84,17 @@ Ask one question: **does this thing carry in-memory state with a lifetime?**
   composed, stateless dependency; store the underlying *state* instead and compose the
   stateless thing on access (rule 3).
 - Your "container" has a bare `var` mutated from more than one place → unsynchronized
-  mutable state; put it behind a `Mutex` (rule 6).
+  mutable state; put it behind a lock (rule 6).
 
 ## Worked example
 
 A feature container holds a store (the in-memory state) and a subscription it keeps alive
 for the scope's lifetime. It is a plain `Sendable` holder: no functions, no `init` logic,
-mutable state behind a real `Mutex` from Swift's `Synchronization` framework. A separate
-bootstrap use case starts the subscription.
+mutable state behind an `OSAllocatedUnfairLock` (iOS 16+). A separate bootstrap use case
+starts the subscription.
 
 ```swift
-import Synchronization
+import os
 
 /// Holds the feature domain's scope-lived state: the in-memory `store` and the
 /// subscription kept alive for as long as the scope lives. A plain holder — no
@@ -99,10 +107,9 @@ public final class FeatureContainer: Sendable {
     /// The in-memory state this container exists to hold.
     public let store: any SomeStore
 
-    /// Mutable state shared across concurrency domains, behind a real `Mutex`
-    /// (Swift `Synchronization`). The bootstrap use case writes the task here;
-    /// the scope cancels it on teardown.
-    public let subscription = Mutex<Task<Void, Never>?>(nil)
+    /// Mutable state shared across concurrency domains, behind a lock.
+    /// The bootstrap use case writes the task here; the scope cancels it on teardown.
+    public let subscription = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
 
     /// `init` only stores the dependency passed in — no composition, no work.
     public init(store: any SomeStore) {
@@ -118,21 +125,40 @@ that can be exercised on its own:
 ```swift
 /// Starts the container's scope-lived subscription. Lives outside the container
 /// so the container stays a plain holder and this logic is testable in isolation.
-struct BootstrapFeatureContainerUseCase {
-    func callAsFunction(container: FeatureContainer) {
-        container.subscription.withLock { task in
+struct DefaultBootstrapFeatureUseCase: BootstrapFeatureUseCase {
+    private let subscription: OSAllocatedUnfairLock<Task<Void, Never>?>
+    private let store: any SomeStore
+
+    init(subscription: OSAllocatedUnfairLock<Task<Void, Never>?>, store: any SomeStore) {
+        self.subscription = subscription
+        self.store = store
+    }
+
+    func callAsFunction() {
+        subscription.withLock { task in
             guard task == nil else { return }   // idempotent — a second call is a no-op
-            task = Task {
-                // observe a websocket / repository stream and feed the store
+            task = Task { [store] in
+                // observe a websocket / repository stream and feed `store`
             }
         }
     }
 }
+
+// DefaultBootstrapFeatureUseCase+Init.swift (app target): reads the members off the container.
+extension DefaultBootstrapFeatureUseCase {
+    init(container: FeatureContainer) {
+        self.init(subscription: container.subscription, store: container.store)
+    }
+}
 ```
 
+The use case takes the lock slot and the store, never the whole container (see the
+`ios-use-case` skill). `OSAllocatedUnfairLock` is a struct over a shared buffer, so the copy
+the use case holds locks the same state as the container's.
+
 The bootstrap use case **is** the subscription's lifetime owner — no separate starter or
-observation types. The first authenticated surface invokes it once; the store-only-if-nil
-guard makes a stray second call harmless.
+observation types. The app's session bootstrap calls it once; the store-only-if-nil guard
+makes a stray second call harmless.
 
 Notes tying this back to the rules:
 
@@ -142,17 +168,17 @@ Notes tying this back to the rules:
 - **No composition (rule 2):** `store` is passed in. The container does not build it.
 - **Holds the store, not the repository (rule 3):** a repository is stateless, so it is
   absent here — composed on access in the app from the held `store`.
-- **`Sendable` (rule 5):** the class is `Sendable`; `store` is `Sendable` and the `Mutex`
+- **`Sendable` (rule 5):** the class is `Sendable`; `store` is `Sendable` and the lock
   guards the only mutable state.
-- **Mutex (rule 6):** the mutable `subscription` lives behind a real `Mutex` from
-  `Synchronization`, written by the bootstrap use case and the scope's teardown.
+- **Lock (rule 6):** the mutable `subscription` lives behind an `OSAllocatedUnfairLock`,
+  written by the bootstrap use case and the scope's teardown.
 - **Protocol-typed state is explicit:** held protocol state is declared `any SomeStore`,
   never a bare protocol name.
 
-> Note on isolation: a `Sendable` scope-lived state holder can be an `@Observable` class,
-> an `actor`, or a `Mutex`-protected type — all three are valid kinds. The container rule is
-> specifically about the container's *own* mutable state: when a container holds a mutable
-> value, that value goes behind a `Mutex`.
+> Note on isolation: a `Sendable` scope-lived state holder can be an `actor` or a
+> lock-protected type; an `@Observable` class is an option only from iOS 17. The container
+> rule is specifically about the container's *own* mutable state: when a container holds a
+> mutable value, that value goes behind a lock.
 
 ## Where the container lives
 
@@ -167,7 +193,8 @@ Create the container unconditionally when its scope starts. Never wrap it in an
 availability layer — no `isInitialized` flags, no membership checks deciding whether the
 container gets created, no optional container on the scope. A container is just held state
 and is cheap to hold; whether the *feature* is shown is a rendering decision, not the
-container's concern.
+container's concern. Gate behavior with a `Bool` in the use case. The container still
+exists.
 
 ## Cross-links
 
