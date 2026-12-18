@@ -242,6 +242,7 @@ MyFeature/
 ├── MyFeatureViewModel.swift
 ├── MyFeatureViewState.swift               # Top-level state (may wrap content state)
 ├── MyFeatureViewState+Preview.swift       # `#if DEBUG` preview fixtures
+├── MyFeatureAction.swift                  # Exit action; omit for a payload-free single exit
 ├── MyFeatureNavigationDestination.swift   # Omit for single-exit features
 ├── Mapper/
 │   ├── MyFeatureViewStateMapping.swift

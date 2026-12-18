@@ -98,16 +98,5 @@ struct OfferDetailDTOTests {
         #expect(dto.pointsAward == 500)
         #expect(dto.deepLinkURL == "https://example.com/o1")
     }
-
-    @Test("decodes a null optional field")
-    func decodesNull() throws {
-        let json = Data("""
-        { "offer_id": "o1", "points_award": 500, "deep_link_url": null }
-        """.utf8)
-
-        let dto = try JSONDecoder().decode(OfferDetailDTO.self, from: json)
-
-        #expect(dto.deepLinkURL == nil)
-    }
 }
 ```

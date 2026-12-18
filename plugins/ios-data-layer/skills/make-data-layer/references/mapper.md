@@ -43,7 +43,7 @@ public protocol PointPassLandingMapping: Sendable {
     func map(_ dto: PointPassLandingDTO) throws -> PointPassLanding
 }
 
-public struct PointPassLandingMapper: PointPassLandingMapping {
+public struct DefaultPointPassLandingMapper: PointPassLandingMapping {
     public init() {}
 
     public func map(_ dto: PointPassLandingDTO) throws -> PointPassLanding {
@@ -103,7 +103,7 @@ Note: enum mapping functions return `nil` for unrecognized values. The call site
 DTO/
 └── <Domain>DTO.swift        (one file per type — see dto.md)
 Wire/
-├── <Domain>Mapper.swift
+├── Default<Domain>Mapper.swift
 └── <Domain>MappingError.swift
 ```
 
@@ -112,7 +112,7 @@ Wire/
 Inject dependent mappers through the designated init. Every one is required, with no default values; a convenience init in `<Type>+Init.swift` supplies the defaults:
 
 ```swift
-public struct QuestSectionMapper: QuestSectionMapping {
+public struct DefaultQuestSectionMapper: QuestSectionMapping {
     private let basicQuestMapper: any BasicQuestMapping
     private let tieredQuestMapper: any TieredQuestMapping
 
@@ -125,10 +125,10 @@ public struct QuestSectionMapper: QuestSectionMapping {
     }
 }
 
-// QuestSectionMapper+Init.swift
-extension QuestSectionMapper {
+// DefaultQuestSectionMapper+Init.swift
+extension DefaultQuestSectionMapper {
     public init() {
-        self.init(basicQuestMapper: BasicQuestMapper(), tieredQuestMapper: TieredQuestMapper())
+        self.init(basicQuestMapper: DefaultBasicQuestMapper(), tieredQuestMapper: DefaultTieredQuestMapper())
     }
 }
 ```
@@ -153,7 +153,7 @@ public enum PointPassLandingMappingError: Error, Hashable {
 
 | Protocol | Implementation |
 |----------|---------------|
-| `<Domain>Mapping` | `<Domain>Mapper` |
+| `<Domain>Mapping` | `Default<Domain>Mapper` |
 | `Wire<Source>Mapping` | `Wire<Source>Mapper` |
 
 ## Rules
@@ -175,7 +175,7 @@ Test each transformation path — happy path, unknown enum values hitting fallba
 ```swift
 @Suite
 struct PointPassLandingMapperTests {
-    private let sut = PointPassLandingMapper()
+    private let sut = DefaultPointPassLandingMapper()
 
     @Test("maps a complete DTO to domain model")
     func mapCompleteDTO() throws {

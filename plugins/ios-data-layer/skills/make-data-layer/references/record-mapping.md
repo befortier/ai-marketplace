@@ -21,7 +21,7 @@ protocol ItemRecordMapping {
     func record(from model: Item) throws -> ItemRecord
 }
 
-struct ItemRecordMapper: ItemRecordMapping {
+struct DefaultItemRecordMapper: ItemRecordMapping {
     func model(from record: ItemRecord) throws -> Item {
         guard let kind = ItemKindRecordValue(rawValue: record.kind)?.domain else {
             throw ItemRecordMappingError.unknownKind(record.kind)
@@ -50,7 +50,7 @@ extension Item {
 }
 
 // Do — one protocol + struct owning both directions
-struct ItemRecordMapper: ItemRecordMapping { ... }
+struct DefaultItemRecordMapper: ItemRecordMapping { ... }
 ```
 
 ## Kind Strings Are Shared Raw-Value Enums
@@ -99,9 +99,12 @@ do {
 }
 realm.add(record, update: .modified)
 
-// Calling use case — records the event, then goes on without the write
+// Repository: persists through its store, rethrows the typed error
+public func save(_ item: Item) async throws { try await store.upsert(item) }
+
+// Calling use case: records the event, then goes on without the write
 do {
-    try await store.upsert(item)
+    try await repository.save(item)
 } catch ItemRecordError.encodeFailed(let id, let underlying) {
     analytics.recordEncodeFailure(id: id, error: underlying)
 }
@@ -128,7 +131,7 @@ Round-trip both directions and cover the unknown-kind path:
 ```swift
 @Suite
 struct ItemRecordMapperTests {
-    private let sut = ItemRecordMapper()
+    private let sut = DefaultItemRecordMapper()
 
     @Test("model round-trips through a record")
     func roundTrip() throws {

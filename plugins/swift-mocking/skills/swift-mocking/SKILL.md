@@ -49,7 +49,7 @@ let call = try #require(mock._retrieveCredentials.lastInvocation)
 
 Mocks compile only where `SWIFT_MOCKING_ENABLED` is defined. Without it, tests fail with
 "cannot find `TokenRepositoryMock` in scope". In `Package.swift`, give every target that
-declares `@Mocked` protocols, and its test target, the `Mocking` product and the define:
+declares `@Mocked` protocols, and any test target that declares its own `@Mocked` protocols, the `Mocking` product and the define:
 
 ```swift
 .target(
@@ -63,6 +63,8 @@ declares `@Mocked` protocols, and its test target, the `Mocking` product and the
     swiftSettings: [.define("SWIFT_MOCKING_ENABLED", .when(configuration: .debug))]
 ),
 ```
+
+Tests run in Debug. A Release test run cannot compile the mocks. In a package, `.debug` matches Xcode configurations whose names start with Debug or Development.
 
 In an Xcode app target, add `SWIFT_MOCKING_ENABLED` to the Debug configuration's Active
 Compilation Conditions.

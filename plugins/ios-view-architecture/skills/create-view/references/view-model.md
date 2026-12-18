@@ -23,7 +23,7 @@ The ViewModel is the single source of truth for a feature. It owns the view stat
 ```swift
 @MainActor
 public final class ViewModel: ObservableObject {
-    @Published private(set) var viewState: FailableLoadingState<Nothing, MyContentViewState, LoadError> = .loading
+    @Published private(set) var viewState: FailableLoadingState<Nothing, MyContentViewState, ErrorViewState> = .loading
 
     private let getModelStream: any GetModelStreamUseCase
     private let mapper: any MyViewStateMapping
@@ -141,7 +141,7 @@ public func handleContentAction(_ action: ContentAction, viewState: MyContentVie
     switch action {
     case .rowTapped(let rowTappedInfo):
         analyticsRecorder.rowTapped(rowTappedInfo.id)
-        await onAction(.rowTapped(rowTappedInfo.type, rowTappedInfo.id))
+        await onAction(.open(.detail(id: rowTappedInfo.id)))
     }
 }
 ```
@@ -176,15 +176,17 @@ public func start() async {
         }
         // Cancellation can end the loop normally: keep the last state.
         guard !Task.isCancelled else { return }
-        viewState = .failure(.streamEnded)
+        viewState = .failure(mapper.map(LoadError.streamEnded))
     } catch {
         guard !Task.isCancelled else { return }
-        viewState = .failure(.loadFailed)
+        viewState = .failure(mapper.map(LoadError.loadFailed))
     }
 }
 ```
 
-A throw or an unexpected stream end both land in `.failure` (see [loading-states.md](loading-states.md) for how the view renders it). No stored task, no `deinit` — cancellation is the view's job. When the view cancels `.task` while `start()` waits for the next value, the stream can finish normally; the check after the loop keeps the last state instead of publishing `.streamEnded`.
+A throw or an unexpected stream end both land in `.failure` (see [loading-states.md](loading-states.md) for how the view renders it). No stored task, no `deinit` — cancellation is the view's job. When the view cancels `.task` while `start()` waits for the next value, the stream can finish normally; the check after the loop keeps the last state instead of publishing the stream-ended failure.
+
+`LoadError` stays inside the ViewModel and the mapper; the published failure is the mapper's `ErrorViewState`.
 
 The ViewModel consumes exactly **one** stream. When a view depends on more than one source, the join happens in the use case, not here — see the `ios-join-async-stream` skill.
 
@@ -231,7 +233,7 @@ func cancelWhileWaitingKeepsTheLastValue() async {
 }
 ```
 
-Pair it with the completion case: a `@Mocked` use case returns a stream that yields one value and finishes, with no cancel, and the state must end in `.failure(.streamEnded)`. Without the check after the loop, the cancel test fails and the completion test passes.
+Pair it with the completion case: a `@Mocked` use case returns a stream that yields one value and finishes, with no cancel, and the state must end in `.failure(mapper.map(LoadError.streamEnded))`. Without the check after the loop, the cancel test fails and the completion test passes.
 
 ## One-Time Effects
 

@@ -15,12 +15,14 @@ functions like `upsert` / `stream` / `removeAll`) is the scope-lived state *held
 container. Everything stateless — a repository, a use case, a service struct — is *not*
 held; it is composed on access.
 
-Two canonical shapes for the held state:
+Three common shapes for the held state:
 
 - **An in-memory store / cache** — e.g. a current-user store that holds a value and fans it
   out to observers.
 - **A held subscription** — e.g. a socket subscription kept alive for the scope's duration
   and released when the scope ends.
+- **A process-wide flag or phase** — e.g. running / idle, as a locked value on the domain's
+  existing container.
 
 ## Rules
 
@@ -96,19 +98,15 @@ starts the subscription.
 ```swift
 import os
 
-/// Holds the feature domain's scope-lived state: the in-memory `store` and the
-/// subscription kept alive for as long as the scope lives. A plain holder — no
-/// functions, no `init` logic. Created on scope start; the bootstrap use case
-/// starts its subscription, and the scope cancels it on teardown.
-///
-/// Holds the STORE (state), not a repository: a repository is a stateless struct,
-/// so it is composed on access in the app, never stored here.
+public protocol SomeStore: Sendable {}
+
+/// Holds the feature's in-memory `store` and its scope-lived subscription.
+/// A plain holder: no functions, no `init` logic.
 public final class FeatureContainer: Sendable {
     /// The in-memory state this container exists to hold.
     public let store: any SomeStore
 
-    /// Mutable state shared across concurrency domains, behind a lock.
-    /// The bootstrap use case writes the task here; the scope cancels it on teardown.
+    /// Written by the bootstrap use case, cancelled by the scope on teardown.
     public let subscription = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
 
     /// `init` only stores the dependency passed in — no composition, no work.
@@ -125,16 +123,16 @@ that can be exercised on its own:
 ```swift
 /// Starts the container's scope-lived subscription. Lives outside the container
 /// so the container stays a plain holder and this logic is testable in isolation.
-struct DefaultBootstrapFeatureUseCase: BootstrapFeatureUseCase {
+public struct DefaultBootstrapFeatureUseCase: BootstrapFeatureUseCase {
     private let subscription: OSAllocatedUnfairLock<Task<Void, Never>?>
     private let store: any SomeStore
 
-    init(subscription: OSAllocatedUnfairLock<Task<Void, Never>?>, store: any SomeStore) {
+    public init(subscription: OSAllocatedUnfairLock<Task<Void, Never>?>, store: any SomeStore) {
         self.subscription = subscription
         self.store = store
     }
 
-    func callAsFunction() {
+    public func callAsFunction() {
         subscription.withLock { task in
             guard task == nil else { return }   // idempotent — a second call is a no-op
             task = Task { [store] in
@@ -190,11 +188,12 @@ duration of the scope and tears it down — cancelling the subscription — when
 ## Containers always exist
 
 Create the container unconditionally when its scope starts. Never wrap it in an
-availability layer — no `isInitialized` flags, no membership checks deciding whether the
+availability layer — no "is this container initialized" flags, no membership checks deciding whether the
 container gets created, no optional container on the scope. A container is just held state
 and is cheap to hold; whether the *feature* is shown is a rendering decision, not the
-container's concern. Gate behavior with a `Bool` in the use case. The container still
-exists.
+container's concern. Gate behavior with a flag input (a `Bool` or closure; see the
+`ios-composition` skill, Feature flags and remote values) in the use case. The container
+still exists.
 
 ## Cross-links
 

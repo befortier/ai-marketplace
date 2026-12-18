@@ -77,16 +77,7 @@ Before you add a `Bool`, an optional, a kind field, a default parameter value or
 
 - **Few types.** Each model has a consumer that needs it. A type that only carries data across a boundary is a transport type: name it as one (`<Thing>DTO`, `<Thing>Record`, `<Thing>Request`). One type is never both the DTO and the domain model.
 - **Package APIs expose domain types, not framework types.** No `AVURLAsset`, `PHAsset` or other framework objects in a public signature. Map to a model at the package edge. If a caller must hold the framework object (to play it), expose a protocol that the app's framework type conforms to.
-- **`Model?` means absent, never failed.** Prefer `Model?` over result wrappers: an absent value with a one-line doc beats a `ModelLookupResult`-style wrapper type. A failure throws a typed error that carries the reason, so the calling use case can log it:
-
-```swift
-// Don't — nil means both "no such reward" and "the read failed"
-func reward(id: Reward.ID) async -> Reward?
-
-// Do — nil is absence; a failure throws RewardLookupError with the reason
-func reward(id: Reward.ID) async throws -> Reward?
-```
-
+- **`Model?` means absent, never failed; a failure throws a typed error with the reason.** The Do/Don't pair lives in `swift-state-modeling:state-modeling` (models reference).
 - **IDs are `let id: String`, referenced as `Model.ID`.** `Identifiable` provides the alias — no ID newtypes.
 - **Domain models are not `Codable`.** Wire coding belongs to DTOs and storage records.
 - **Prefer a `source` enum with associated values over parallel optional fields:**

@@ -79,7 +79,7 @@ public actor InMemoryPointPassStore: PointPassStore {
 
 ## Store Contract
 
-A store holds raw, thread-safe data and streams it. Its protocol has only these members:
+A store holds raw, thread-safe data and streams it. Its protocol has only these members: streams (state, and `events()` for events) and one method per named change.
 
 ```swift
 @Mocked
@@ -88,7 +88,7 @@ public protocol RewardClaimStore: AnyObject, Sendable {
     func stream(replayCurrentValue: Bool) async -> AsyncStream<[Reward.ID: RewardClaimState]>
     // Write: one method per named change
     func upsert(_ states: [Reward.ID: RewardClaimState]) async
-    func markClaimed(id: Reward.ID) async throws
+    func markClaimed(id: Reward.ID) async throws   // returns `Bool` when the change can be a no-op (see Persistent Store Rules)
     func removeAll() async
 }
 ```
@@ -199,11 +199,14 @@ Store/
 |----------|---------------|
 | `<Domain>Store` | `InMemory<Domain>Store` |
 
+Name any type that holds state `<Thing>Store`, never `Manifest`, `InFlight` or `Held…`. The property is `<thing>Store`.
+
 ## Rules
 
 | Rule | Why |
 |------|-----|
-| `actor` implementation | Thread-safe without manual synchronization |
+| `actor` implementation, for in-memory state with continuations | Thread-safe without manual synchronization |
+| `struct` when the store only wraps an injected thread-safe root (`UserDefaults`, a file-system protocol) | No state to isolate; an actor adds hops for nothing |
 | `@Mocked` protocol | Auto-generates test mocks |
 | `AsyncStream.makeStream(of:)` | Synchronous access to stream + continuation |
 | Stores domain models, not DTOs | Consumers shouldn't know about wire format |

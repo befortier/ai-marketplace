@@ -137,4 +137,5 @@ Present what you found and confirm the domain name and package location with the
 - **Show code before writing.** Present the proposed code and wait for the user's go-ahead before using Write/Edit.
 - **Respect feedback.** If the user adjusts your proposal, incorporate changes and re-present before generating.
 - **Be concise.** Don't explain Swift concepts the user already knows. Focus on the specific decisions: naming, field handling, failure strategies.
-- **Use existing patterns.** Match the conventions you found in the target package during Phase 0.
+- **Use existing patterns.** Match the conventions you found in the target package during Phase 0. A new type still follows the skill, never a neighbouring static or `@MainActor` helper; the package wins only when you edit an existing type.
+- **Tests.** Only the budget in the skill's Step 7. Report a case you think is missing; do not add it.

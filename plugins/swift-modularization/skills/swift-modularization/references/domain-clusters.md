@@ -58,11 +58,11 @@ library, files and a cloud drive) knows nothing about any one source.
   only the composition root imports a source target and injects it as the protocol.
 
 ```
-MediaLibraryView  →  MediaLibraryUI  →  MediaLibraryData   (protocols + shared models)
-                                              ↑
-                     PhotosLibraryData, FilesLibraryData   (one target per source)
+GalleryView  →  GalleryUI  →  GalleryData   (protocols + shared models)
+                                  ↑
+         CameraRollGalleryData, CloudDriveGalleryData   (one target per source)
 ```
 
-**Red flag:** a `switch` over source kinds, or a source's own type (`PHAsset`, a vendor SDK
-model), inside `<Domain>Data`, `<Domain>UI` or an experience target. Move it into that
+**Red flag:** a `switch` over source kinds, or a source's own type (a framework or vendor SDK
+model such as `PHAsset`), inside `<Domain>Data`, `<Domain>UI` or an experience target. Move it into that
 source's target; a new source is then a new target, not edits across the shared ones.

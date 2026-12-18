@@ -51,7 +51,7 @@ The designated init takes every dependency, with no default values. Defaults liv
 // DefaultPointPassRepository+Init.swift
 extension DefaultPointPassRepository {
     public init(service: any PointPassService, store: any PointPassStore) {
-        self.init(service: service, mapper: PointPassLandingMapper(), store: store)
+        self.init(service: service, mapper: DefaultPointPassLandingMapper(), store: store)
     }
 }
 ```

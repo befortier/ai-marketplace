@@ -125,49 +125,39 @@ shows with no item, or the title falls back to `""`.
 No second `.sheet` modifier, no pending-action state, no computed route beside the stored one.
 
 ```swift
-enum LibrarySheet: Identifiable {
-    case sort(SortSheetViewState)
-    case filter(FilterSheetViewState)
+enum LibrarySheet: String, Identifiable {
+    case sort, filter
 
-    var id: String {
-        switch self {
-        case .sort: "sort"
-        case .filter: "filter"
-        }
-    }
+    var id: String { rawValue }
 }
 
 @State private var sheet: LibrarySheet?
 
 .sheet(item: $sheet) { presented in
     switch presented {
-    case .sort(let viewState): SortSheet(viewState: viewState, onAction: onSortAction)
-    case .filter(let viewState): FilterSheet(viewState: viewState, onAction: onFilterAction)
+    case .sort: SortSheet(viewState: viewState.sortSheet, onAction: onSortAction)
+    case .filter: FilterSheet(viewState: viewState.filterSheet, onAction: onFilterAction)
     }
 }
 ```
 
-**Alerts.** Bind `isPresented` to the same optional, so there is nothing to keep in sync:
+`@State` holds only which sheet is up. The sheet closure reads its content from `viewState`, so it never goes stale. When the ViewModel presents or dismisses a sheet after async work, publish the optional on the view state instead (as below).
+
+**Alerts.** The optional item is part of the view state the ViewModel publishes. The view builds the binding from it, and a dismissal sends an action, so there is nothing to keep in sync:
 
 ```swift
-@State private var pendingDelete: PendingDelete?
-
+// viewState.deleteAlert: PendingDelete?
 .alert(
-    viewState.deleteAlertTitle,
-    isPresented: $pendingDelete.isPresent,
-    presenting: pendingDelete
+    viewState.deleteAlert?.title ?? "",
+    isPresented: Binding(
+        get: { viewState.deleteAlert != nil },
+        set: { if !$0 { onAction(.deleteAlertDismissed) } }
+    ),
+    presenting: viewState.deleteAlert
 ) { pending in
     Button(pending.confirmTitle, role: .destructive) { onAction(.deleteConfirmed(pending.documentID)) }
 } message: { pending in
     Text(pending.message)
-}
-
-extension Optional {
-    /// True while a value is present; setting false clears it. Bind with `$item.isPresent`.
-    var isPresent: Bool {
-        get { self != nil }
-        set { if !newValue { self = nil } }
-    }
 }
 ```
 

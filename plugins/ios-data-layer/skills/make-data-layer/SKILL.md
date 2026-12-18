@@ -13,7 +13,7 @@ Architecture conventions for building data layers in iOS feature packages. The `
 Network (API)
   → Remote<Domain>Service        (async throws, returns DTO)
     → <Domain>DTO                (Decodable + Sendable + Hashable)
-      → <Domain>Mapper           (DTO → Domain Model)
+      → Default<Domain>Mapper           (DTO → Domain Model)
         → <Domain> (model)       (Sendable + Hashable)
           → Default<Domain>Repository  (coordinates service + mapper + store)
             → InMemory<Domain>Store    (actor, AsyncStream)
@@ -50,7 +50,7 @@ Read [references/mapper.md](references/mapper.md) for the full pattern.
 
 Key rules:
 - Sendable struct with `@Mocked` protocol
-- Protocol: `<Domain>Mapping` / Implementation: `<Domain>Mapper`
+- Protocol: `<Domain>Mapping` / Implementation: `Default<Domain>Mapper`
 - String→enum conversion happens here
 - Typed error enum: `<Domain>MappingError`
 
@@ -119,7 +119,7 @@ Skip:
 │   ├── <Domain>DTO.swift              (one file per type)
 │   └── <Nested>DTO.swift
 ├── Wire/
-│   ├── <Domain>Mapper.swift           (protocol + implementation)
+│   ├── Default<Domain>Mapper.swift           (protocol + implementation)
 │   └── <Domain>MappingError.swift
 ├── Network/
 │   ├── <Domain>Service.swift          (protocol)
@@ -144,7 +144,8 @@ Skip:
 
 ## Guidelines
 
-- **Scan the package first.** Match existing HTTP client types, folder structure, and naming.
+- **Scan the package first.** Match the package for HTTP client, folder layout and naming. A new type still follows this skill, never a neighbouring static or `@MainActor` helper; the package wins only when you edit an existing type.
+- **Naming.** An implementation is `Default<X>` unless a word names its backing (`Remote<X>Service`, `InMemory<X>Store`).
 - **Don't over-generate.** If the feature only reads data (no persistence), skip the store and have the repository return directly.
 - **One service per domain.** Don't add methods to unrelated services.
 - **Protocols for everything testable.** Every dependency gets a `@Mocked` protocol.

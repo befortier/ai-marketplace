@@ -1,5 +1,5 @@
 ---
-name: Join Async Streams
+name: join-async-stream
 description: This skill should be used when the user asks to "join async streams", "combine async streams", "merge two streams", "map data from two streams", "combine latest streams", "join repository streams", or when implementing a pattern that combines multiple AsyncStream sources into a single mapped output stream.
 ---
 
@@ -20,6 +20,7 @@ Combine multiple `AsyncStream` sources into a single mapped output stream using 
 Joins live in a **use case** (`Get<Thing>StreamUseCase` — a `callAsFunction()` that returns the joined, mapped output stream), never in a ViewModel. The ViewModel consumes exactly one stream and maps each emission to view state; when it needs data from two sources, the use case joins them first:
 
 ```swift
+@Mocked
 protocol GetMappedModelsStreamUseCase: Sendable {
     func callAsFunction() async throws -> AsyncStream<[MappedModel]>
 }

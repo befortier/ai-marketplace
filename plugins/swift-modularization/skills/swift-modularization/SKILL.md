@@ -1,6 +1,6 @@
 ---
 name: swift-modularization
-description: Conventions for structuring a Swift app into SwiftPM packages — infrastructure vs domain clusters, Live/non-Live splits for injection, dependency direction, and a thin composition root. Use when organizing modules or deciding where code lives, including where a logger, a feature's analytics events, source-specific code in a shared package, or a cross-cutting behavior such as retry or upload reuse belongs.
+description: Conventions for structuring a Swift app into SwiftPM packages — infrastructure vs domain clusters, Live/non-Live splits for injection, dependency direction, and a thin composition root. Use when organizing modules or deciding where code lives, deciding where code lives (infra vs app target, a feature's analytics events, source-specific code, cross-cutting behavior), or adding a package.
 ---
 
 # Swift Modularization

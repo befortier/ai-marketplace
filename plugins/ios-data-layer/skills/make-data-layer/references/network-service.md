@@ -62,7 +62,7 @@ struct GetPointPassDetailsEndpoint: GetEndpoint {
 
 ## Request Policy
 
-**A tuned value rides on the request.** A value tuned per caller or remotely (a page limit, a batch size) is a request parameter at every layer: service, repository, use case. It is never an init parameter or a static read in a leaf. The package owns the type and its default:
+**A tuned value rides on the request.** A value tuned per caller or remotely (a page limit, a batch size) is a request parameter at every layer: service, repository, use case. It is never an init parameter of the service or repository, nor a static read in a leaf. The package owns the type and its default:
 
 ```swift
 public struct RewardPageLimit: Sendable, Hashable {
@@ -76,11 +76,12 @@ func getRewards(after cursor: String?, limit: RewardPageLimit) async throws -> R
 func loadRewards(after cursor: String?, limit: RewardPageLimit) async throws -> RewardPage    // repository
 ```
 
-The app supplies the live value at composition (for example a `@Sendable () -> RewardPageLimit` that reads remote config and falls back to `.default`). The use case at the top of the chain calls it and passes the result down.
+The app supplies the live value at composition as a closure (`@Sendable () -> RewardPageLimit`) that the top use case takes in its init and calls per request; the service and repository only see the value in their method signatures. The remote getter returns an optional; the live reader falls back to `.default`.
 
-**Retry is infra policy.** The network layer runs the retry loop once, selected by a per-request policy parameter. A service never loops itself. Only GET requests take it: a retried write can post twice. The policy is a value type with static presets (`.transient`), declared once in the network layer. If the network layer has no such parameter, add it there.
+**Retry is infra policy.** The network layer runs the retry loop once, selected by a per-request policy parameter. A service never loops itself. Only GET requests take it: a retried write can post twice. The policy is a value type with static presets (`.transient`), declared once in the network layer. If the network layer has no such parameter, add it there. Declare `retry` only on a `GetEndpoint` overload (`fetch(from endpoint: some GetEndpoint, retry: RetryPolicy)`), so a write cannot pass it. If the client already has a client-level retry policy, the per-request parameter replaces it for GETs.
 
 ```swift
+// Assumes the network layer exposes retry per request; add it there if not
 try await networkService.fetch(from: GetPointPassLandingEndpoint(), retry: .transient)
 ```
 
@@ -140,15 +141,6 @@ struct RemotePointPassServiceTests {
         let endpoint = try #require(invocation.endpoint as? GetPointPassLandingEndpoint)
         #expect(endpoint.path == "/api/v1/pointpass/landing")
         #expect(result == expectedDTO)
-    }
-
-    @Test("getLanding propagates network errors")
-    func getLandingError() async {
-        networkServiceMock._fetch.implementation = .throws(NetworkError.serverError(500))
-
-        await #expect(throws: NetworkError.serverError(500)) {
-            try await sut.getLanding()
-        }
     }
 }
 ```

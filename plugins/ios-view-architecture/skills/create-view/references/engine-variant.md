@@ -41,6 +41,8 @@ public final class MyFlowViewModel: ObservableObject {
 
 The root view holds this as its only `@StateObject` and switches on `viewState`.
 
+This variant is the one exception to the only-stored-state rule: the internal `phase` is stored, and `handle(_:)` is synchronous because every mutation is in memory. Anything that awaits (a use case, a store stream) is an `async` handler run from `.task` or a view `Task { }`, as in [view-model.md](view-model.md).
+
 ### Internal phase enum
 
 The engine's phase machine is an **internal** enum (not published, not in ViewState). It is folded into the one published view state by a pure mapper.
@@ -99,17 +101,21 @@ public enum MyFlowAction: Sendable, Hashable {
 
 ### Exit rule
 
-- **Single exit** (e.g. "flow complete, close"): use a payload-free `onAction: () async -> Void`. No `NavigationDestination` file needed.
-- **Multiple exits** (e.g. "finished" vs "go to cart details"): use a `NavigationDestination` enum:
+- **Single exit** (e.g. "flow complete, close"): a payload-free `onAction: () async -> Void`. No exit enum needed.
+- **Multiple exits** (e.g. "finished" vs "go to cart details"): one `onAction: (MyFlowExit) async -> Void`. The ViewModel never navigates itself; see [navigation-exit.md](navigation-exit.md).
 
 ```swift
-public enum MyFlowNavigationDestination: Sendable, Hashable {
+public enum MyFlowExit: Sendable, Hashable {
+    case open(MyFlowNavigationDestination)
     case finished
+}
+
+public enum MyFlowNavigationDestination: Sendable, Hashable {
     case cartDetails(cartID: String)
 }
 ```
 
-The ViewModel takes `onAction: (MyFlowNavigationDestination) async -> Void` and never navigates itself — see [navigation-exit.md](navigation-exit.md).
+Named `Exit` because `MyFlowAction` is the engine's inbound action enum. `MyFlowNavigationDestination` holds only destinations.
 
 ### An in-memory ContextStore
 
@@ -141,6 +147,7 @@ Every server-driven enum (control type, tone, audience, mode) must have an `.unk
 ```
 Sources/MyFlow/
 ├── MyFlowRunView.swift              # Root composing view (BootstrapView idiom)
+├── MyFlowExit.swift                 # Only if multi-exit
 ├── MyFlowNavigationDestination.swift # Only if multi-exit
 └── Views/
     ├── MyFlow/                      # Engine core (VM + ViewState + mapper + internals)
@@ -192,4 +199,4 @@ Sources/MyFlow/
 | Actions carry intent, not ViewState | The ViewModel resolves intent → state; views stay dumb |
 | `ContextStore` via `OSAllocatedUnfairLock`, not actor | VM calls it synchronously inside `handle()`; `Mutex` needs iOS 18 |
 | `.unknown` on every server-driven enum | Forward-compat: new server payload must not crash old client |
-| Single exit → payload-free closure, multi-exit → `NavigationDestination` | Don't wrap one case in an enum |
+| Single exit → payload-free closure, multi-exit → one `onAction: (MyFlowExit)` | Don't wrap one case in an enum; destinations stay in `NavigationDestination` |

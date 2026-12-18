@@ -12,12 +12,12 @@ Composition assembles a feature's raw dependencies into a working graph and infe
 1. **Composers are stateless enums.** `enum XComposer { @MainActor static func make(...) -> SomeView }`. Never a struct, never holding state, never an init.
 2. **Packages do not compose.** They expose raw initializers and abstractions; they are handed everything they need.
 3. **Composition lives in one place** — the main app target. Never in a feature package.
-4. **Composers take the app session (the scope) + local state + closures.** Read held containers and clients *off the session*; never thread them in as separate parameters. Local state means state inferable from a local action/state, not global state.
+4. **Composers take the app session (the scope) + local state + closures** (and the app's navigator, where the composer pushes or presents). Read held containers and clients *off the session*; never thread them in as separate parameters. Local state means state inferable from a local action/state, not global state.
 5. **Composers return composed views with their dependencies wired**, and infer the navigation tree between them.
 6. **Navigation is inferred only in composition.** Packages defer navigation upward — the app is the only layer that sees every feature.
 7. **Composition is wiring + navigation only.** No business logic, no analytics, no network calls. A composer builds the thing that calls; it never calls.
 8. **Composition has no unit tests.** Composition is wiring — there is nothing to unit-test, and the *urge* to test a composer means logic leaked in. Move that logic out, and test it there.
-9. **Composition reads feature flags and remote values** and passes them on as `Bool`s and closures. Nothing below it reads the flag source (see [Feature flags and remote values](#feature-flags-and-remote-values)).
+9. **Composition reads feature flags and remote values** and passes them on as `Bool`s, and closures for late reads. Nothing below it touches the flag source (see [Feature flags and remote values](#feature-flags-and-remote-values)).
 
 ## What composition is — and is not
 
@@ -162,14 +162,21 @@ let prefetch = DefaultPrefetchProjectUseCase(queue: FetchQueue.shared)  // the o
 
 ## Feature flags and remote values
 
-Composition reads feature flags and remote values and passes them on as a `Bool`, or as a closure when the value can change after the type is built. Use cases and mappers take that input; they never read the flag source, and their other dependencies stay non-optional:
+Composition is the only code that touches the flag source. It hands over a `Bool` (a kill switch whose value may be fixed for the life of the type) or a `@Sendable () -> Bool` (any flag that may change after the type is built, any flag the provider may not have loaded yet, and every flag that records an exposure, such as an experiment). Exactly one type consumes it: the layer that owns the behavior, or for a visibility-only flag the mapper. "Read once" means one consumer decides; no layer below it checks again. Every other dependency stays non-optional.
+
+- **Kill switch:** checked once, first, in the entry point of the owning layer. Off runs today's path.
+- **Experiment, or any read that records an exposure:** a closure, checked once, last, after every other guard has decided the user reached the affected condition.
+- **Not ready:** a read before the provider has loaded counts as off for that call. Never store the result, never read through a lazy property. If a mid-session flip would split one user's experience, decide once and hold the result in the session's scope-lived holder (see the `ios-container` skill), only after the provider is ready.
+- **Mapper-only:** a flag that only hides UI over data that already flows goes to the mapper. If the feature also adds a fetch, write, event or subscription, the owning layer needs the same flag as a second consumer.
 
 ```swift
 DefaultSyncProjectUseCase(
     isEnabled: { session.featureFlags.isEnabled(.projectSync) },  // late read: the flag can flip
-    repository: session.makeProjectRepository()                   // always injected, never nil when off
+    repository: DefaultProjectRepository(session: session)        // always injected, never nil when off
 )
 ```
+
+A remote-tuned value that is not a flag (a limit, a batch size) is not a type-level input. The use case at the top takes the closure and passes the value down as a request parameter (see the `ios-data-layer:make-data-layer` skill, Request Policy). Never an init parameter on a service or repository.
 
 ## Composers take the app session, not a bag of fields
 
@@ -191,22 +198,18 @@ Local state (a selected id, a launch mode) and closures (navigation callbacks) s
 
 ## Convenience initializers for leaf dependencies
 
-Small, stateless, frequently-reused **leaf** dependencies — an SSE client, a remote service, a per-feature repository — are **not** held in the session. Build them on demand from the session via an `extension`, so composers stay thin and the wiring lives in one place:
+Small, stateless, frequently-reused **leaf** dependencies — an SSE client, a remote service, a per-feature repository — are **not** held in the session. Each gets one `+Init` that builds it from the session, so composers stay thin and the wiring lives in one place:
 
 ```swift
-extension AppSession {
-    func makeOrderService() -> RemoteOrderService {
-        RemoteOrderService(networkService: networkService)
-    }
-
-    func makeEventStream() -> any EventStream {
-        // Built from the session's one baseURL + its live bearer adapter.
-        EventStreamLive(baseURL: baseURL, adapters: [bearerAdapter])
+// RemoteOrderService+Init.swift (app target)
+extension RemoteOrderService {
+    init(session: AppSession) {
+        self.init(networkService: session.networkService)  // designated init is `public` when the type lives in a package
     }
 }
 ```
 
-A composer then calls `session.makeOrderService()` instead of re-deriving it inline. These are pure factories over the session — they take no extra state and store nothing. This is the dividing line: **held** = live session state (in the session, via a container); **convenience-initialized** = stateless leaf deps (an `extension` factory, built per use).
+One `+Init` per leaf type; no `make…` method on the session. A composer then writes `RemoteOrderService(session: session)` instead of re-deriving it inline. These are pure wiring over the session — they take no extra state and store nothing. This is the dividing line: **held** = live session state (in the session, via a container); **`+Init`** = stateless leaf deps (built per use).
 
 Stateless leaves — recorders, vendor clients wrapping static APIs — are constructed inline at each use site (or inside a `+Init`). Never register them as `.cached` DI entries: caching a stateless struct buys nothing and grows the root.
 
@@ -224,7 +227,7 @@ The navigation handler (see [The navigation handler](#the-navigation-handler)) s
 enum MyFeatureViewComposer {
     @MainActor
     static func make(session: AppSession, navigator: Navigator) -> MyFeatureView {
-        let handler = DefaultNavigationHandler(session: session, navigator: navigator)
+        let handler = DefaultMyFeatureNavigationHandler(session: session, navigator: navigator)
         return MyFeatureView(
             viewModel: MyFeatureView.ViewModel(
                 container: session.myFeatureContainer,
@@ -256,11 +259,11 @@ func handleContentAction(_ action: ContentAction) async {
 }
 ```
 
-A `DefaultNavigationHandler` in the main app — where the composition lives — handles the feature's action enum. The effects (push, present, dismiss, toast) happen right there, inline or as private funcs:
+A `Default<Feature>NavigationHandler` in the main app — where the composition lives — handles the feature's action enum. The effects (push, present, dismiss, toast) happen right there, inline or as private funcs:
 
 ```swift
 @MainActor
-final class DefaultNavigationHandler {
+final class DefaultMyFeatureNavigationHandler {
     private let session: AppSession
     private let navigator: Navigator
 
@@ -272,8 +275,7 @@ final class DefaultNavigationHandler {
     func handle(_ action: MyFeatureAction) async {
         switch action {
         case .open(.detail(let id)):
-            do { navigator.push(try await DetailComposer.make(session: session, id: id)) }
-            catch { showToast(String(localized: "Couldn't open this item.")) }
+            navigator.push(DetailComposer.make(session: session, id: id))
         case .open(.settings):
             navigator.push(SettingsComposer.make(session: session))
         case .open(.support):
@@ -282,8 +284,6 @@ final class DefaultNavigationHandler {
             navigator.dismiss()
         }
     }
-
-    private func showToast(_ message: String) { ... }
 }
 ```
 

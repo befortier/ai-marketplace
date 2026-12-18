@@ -18,7 +18,7 @@ A lone `Bool` for one independent yes/no fact (`isSelected`) is fine. The table 
 | A `Bool` that names a kind (`isPhoto`, `isDesign`) | A `Kind` enum, switched exhaustively | [models](references/models.md#a-bool-that-names-a-kind) |
 | An optional whose `nil` decides behavior (`openTitle: String?` decides if a row is a button) | An enum that names the states: `.unavailable`, `.available(title:)` | [views](references/views.md#an-optional-that-drives-behavior) |
 | An optional whose `nil` means one specific state ("every asset is local") | A named case: `.allLocal`, `.downloading(Summary)` | [views](references/views.md#a-nil-that-means-a-specific-state) |
-| A `.none` or `.empty` case, or a blank `static let empty` instance, for "nothing yet" | `Optional`: `nil` is the nothing | [views](references/views.md#a-none-or-empty-sentinel) |
+| A `.none` or `.empty` case, or a blank `static let empty` instance, for "nothing yet" | `Optional`: `nil` is the nothing. If the view renders the empty state, keep `case empty(EmptyStateViewState)` | [views](references/views.md#a-none-or-empty-sentinel) |
 | `isPresented: Bool` beside the item a sheet or alert shows | One optional item drives the presentation | [views](references/views.md#one-optional-item-for-a-sheet-or-alert) |
 | A flag that overlaps an existing status (`status` + `isUnread`) | Fold it into the case it applies to, or an `OptionSet` if the flags combine freely | [views](references/views.md#flags-that-overlap) |
 | A field that is read only when another is `nil` (`picker?` + `title`) | `enum { case picker(…); case title(String) }` | [views](references/views.md#a-value-that-is-one-thing-or-another) |

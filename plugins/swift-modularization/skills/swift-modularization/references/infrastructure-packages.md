@@ -66,8 +66,8 @@ to the infra type every caller already goes through. Product code only opts in.
 
 | Bad | Good |
 |---|---|
-| Each product call site checks the flag, then reuses or uploads | The infra type checks the flag once, at the top of its entry point; off runs today's path |
-| The infra keys items on a feature type (`DraftRecording`) | The infra abstraction declares a protocol; the caller's type conforms and supplies the key |
+| Each product call site checks the flag, then reuses or uploads | The infra type checks its injected flag once, at the top of its entry point; off runs today's path (a kill switch; an exposure-recording experiment is checked last, after the key is found) |
+| The infra keys items on a feature type (`Recording`) | The infra abstraction declares a protocol; the caller's type conforms and supplies the key |
 | Each service copies a retry loop | One loop in the transport; the request carries a policy (`retry: .transient`) |
 | A downstream layer checks the same flag again | One read, where the behavior lives |
 
@@ -78,6 +78,7 @@ public protocol Uploadable: Sendable {
     var reuseKey: String? { get }  // nil: never reused
 }
 
+@Mocked
 public protocol Uploading: Sendable {
     func upload(_ item: some Uploadable) async throws -> RemoteFileID
 }
@@ -85,11 +86,11 @@ public protocol Uploading: Sendable {
 
 ```swift
 // UploadingLive: the only type that knows about reuse.
-// UploadReuseStoring is its Sendable key → file-ID store.
+// UploadReuseStoring is its Sendable key → file-ID store (also `@Mocked`).
 public struct ReusingUploader: Uploading {
     private let base: any Uploading
     private let store: any UploadReuseStoring
-    private let isReuseEnabled: Bool  // read once at composition
+    private let isReuseEnabled: Bool  // injected by composition; checked once, in upload
 
     public init(base: any Uploading, store: any UploadReuseStoring, isReuseEnabled: Bool) {
         self.base = base
@@ -110,5 +111,5 @@ public struct ReusingUploader: Uploading {
 ```
 
 The feature conforms once (`extension Recording: Uploadable`) and every call site stays
-`try await uploader.upload(recording)`. A new caller gets reuse by conforming, and removing
+`try await uploader.upload(recording)`. See the `ios-composition` skill, Feature flags and remote values, for who hands over the flag. A new caller gets reuse by conforming, and removing
 the flag later touches one file.

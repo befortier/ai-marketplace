@@ -17,16 +17,24 @@ The Mapper transforms domain models into view state. It is the only place where 
 The protocol is `<X>ViewStateMapping`; the implementation is `Default<X>ViewStateMapper`. `map` does not throw (for the one exception, see [Mapping Errors](#mapping-errors)).
 
 ```swift
+@Mocked
 public protocol MyViewStateMapping: Sendable {
     func map(_ model: MyDomainModel) -> MyViewState
+    func map(_ error: LoadError) -> ErrorViewState
 }
 
 public struct DefaultMyViewStateMapper: MyViewStateMapping {
+    public init() {}
+
     public func map(_ model: MyDomainModel) -> MyViewState {
         MyViewState(
             title: model.name,
             isButtonEnabled: model.status == .active
         )
+    }
+
+    public func map(_ error: LoadError) -> ErrorViewState {
+        ErrorViewState(title: "Something went wrong", message: "Try again.", retryButtonTitle: "Retry")
     }
 }
 ```
@@ -111,7 +119,7 @@ final class ViewModel: ObservableObject {
 
 ## Feature Flags That Only Hide or Show UI
 
-If a feature flag only decides whether some UI shows, the mapper takes it as an init `Bool`. Composition reads the flag and passes the `Bool`; use cases and views never read it. The data still flows; the mapper decides what renders.
+If a feature flag only decides whether some UI shows, the mapper takes it as an init `Bool`. Composition reads the flag and passes the `Bool`; use cases and views never read it. Use this only when the data is already fetched today and nothing new runs because of the flag. If the feature adds a fetch, write, analytics event or subscription, that behavior needs its own check in the layer that owns it; composition passes the same flag to both the owner and the mapper. See the `ios-composition` skill, Feature flags and remote values.
 
 ```swift
 public struct DefaultRowViewStateMapper: RowViewStateMapping {
@@ -148,5 +156,5 @@ enum MyMappingError: Error {
 | A mapper, never an `init(from:)` on a view state or model | The mapping stays injectable and testable |
 | One sub-mapper per sub-ViewState | Each mapper stays small, with a small test surface |
 | Dependencies are required init parameters; defaults live in `+Init` | No hidden wiring in the designated init |
-| A flag that only hides UI is a mapper init `Bool` | One layer decides visibility; the data path stays the same |
+| A flag that only hides UI over data that already flows is a mapper init `Bool` | One layer decides visibility; new behavior needs its own check in its owning layer |
 | `map` does not throw, except a typed error for unrenderable input | Callers handle specific failures |

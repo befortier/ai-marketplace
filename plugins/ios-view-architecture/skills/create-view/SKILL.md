@@ -26,6 +26,7 @@ MyFeature/
 ├── MyFeatureViewModel.swift         # Owns state, handles actions, orchestrates
 ├── MyFeatureViewState.swift         # Immutable value types the view renders
 ├── MyFeatureViewState+Preview.swift # `#if DEBUG` static fixtures for the #Previews
+├── MyFeatureAction.swift            # Exit action; omit for a payload-free single exit
 ├── MyFeatureNavigationDestination.swift # Multi-destination only; omit for single-exit
 └── Mapper/
     ├── MyFeatureViewStateMapping.swift      # Protocol
@@ -89,7 +90,7 @@ For an engine-style view target (one VM, many phases) the layout is more structu
 
 ## Guidelines
 
-- **Scan the project first.** Match existing naming conventions and file layout before generating. When the surrounding ViewModel holds flat flags, do not copy them: follow [Editing a Legacy ViewModel](references/view-model.md#editing-a-legacy-viewmodel).
+- **Scan the project first.** Use existing names and layout when you edit existing code. A NEW type follows this skill, not a neighbour's legacy pattern (flat flags, statics, a `Mapper` protocol). When the surrounding ViewModel holds flat flags, do not copy them: follow [Editing a Legacy ViewModel](references/view-model.md#editing-a-legacy-viewmodel).
 - **Don't over-generate.** A static info view doesn't need a Mapper or NavigationDestination.
 - **Actions bubble up, state flows down.** Views never mutate state directly.
 - **Each sub-view gets only its slice.** Don't pass the full screen state to a child.

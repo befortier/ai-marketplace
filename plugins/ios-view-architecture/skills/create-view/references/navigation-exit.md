@@ -50,11 +50,11 @@ enum HeaderAction {
 
 ## Handling in the App
 
-The composer wires `onAction` to a `DefaultNavigationHandler` — a small type in the main app, next to the composition, that switches exhaustively over the navigation enum and performs the push/present/dismiss (and any failure toast) itself. The feature has no knowledge of what happens next. See the `ios-composition` skill for the handler shape.
+The composer wires `onAction` to a `Default<Feature>NavigationHandler` — a small type in the main app, next to the composition, that switches exhaustively over the action enum and performs the push/present/dismiss (and any failure toast) itself. The feature has no knowledge of what happens next. See the `ios-composition` skill for the handler shape.
 
 ```swift
 // Composition layer
-let handler = DefaultNavigationHandler(...)
+let handler = DefaultMyFeatureNavigationHandler(...)
 let viewModel = MyFeatureView.ViewModel(
     ...,
     onAction: { await handler.handle($0) }
