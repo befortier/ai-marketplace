@@ -31,10 +31,11 @@ This keeps types findable by filename and packages reviewable by directory.
 
 Open the reference for what you're doing:
 
-- **An infrastructure capability and its abstraction / `Live` target split** →
+- **An infrastructure capability, its abstraction / `Live` target split, or code
+  several of its consumers need** →
   [references/infrastructure-packages.md](references/infrastructure-packages.md)
 - **Slicing a product domain into targets (Data / UI / per-experience) within one
-  package, and the dependency direction between them** →
+  package, the dependency direction between them, and one target per source** →
   [references/domain-clusters.md](references/domain-clusters.md)
 - **Authoring a package that exposes multiple targets/products** →
   [references/package-new-package.md](references/package-new-package.md)

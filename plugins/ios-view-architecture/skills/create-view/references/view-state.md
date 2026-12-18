@@ -6,7 +6,7 @@ View state is an immutable value type passed into views. It represents exactly w
 
 - [Core Shape](#core-shape)
 - [`let` vs `var`](#let-vs-var)
-- [Polymorphic States](#polymorphic-states)
+- [State Shape](#state-shape)
 - [Nested Hierarchy](#nested-hierarchy)
 - [Hoisting Non-Content State](#hoisting-non-content-state)
 - [The Failure Case Is a View State](#the-failure-case-is-a-view-state)
@@ -31,16 +31,9 @@ public struct MyViewState: Sendable, Hashable {
 
 When in doubt, use `let`. If the ViewModel needs to know about it, it should be an action, not a `var`.
 
-## Polymorphic States
+## State Shape
 
-Use an enum when a view can render meaningfully different layouts:
-
-```swift
-public enum FooterViewState: Sendable, Hashable {
-    case progress(ProgressViewState)
-    case cta(CTAViewState)
-}
-```
+Before a view state gets a `Bool`, an optional, a `.none` case, a kind field, a `default:` or a defaulted parameter, follow the `swift-state-modeling:state-modeling` skill.
 
 ## Nested Hierarchy
 
@@ -86,7 +79,7 @@ The ViewModel holds `MyFeatureViewState`. The content view receives only `MyFeat
 // Top-level view passes only the content slice down
 MyFeatureContentView(
     viewState: viewModel.viewState.content,
-    onAction: viewModel.onContentAction
+    onAction: { action in Task { await viewModel.handleContentAction(action) } }
 )
 ```
 

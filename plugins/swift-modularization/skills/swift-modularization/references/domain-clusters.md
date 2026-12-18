@@ -44,3 +44,24 @@ targets: [
 - Domains do not reach into other domains' internals. If two domains need the same thing,
   go through the other domain's public product, or lift the shared piece into an
   infrastructure package.
+
+## One target per source
+
+A shared domain that shows items from several sources (a media library fed by the photo
+library, files and a cloud drive) knows nothing about any one source.
+
+- `<Domain>Data` holds the protocols and the shared models only.
+- Each source is its own `<Source><Domain>Data` target. It depends on `<Domain>Data`,
+  conforms to its protocols, and holds everything source-specific: framework calls,
+  authorization, mapping from the source's types.
+- `<Domain>UI` and the experience targets depend on `<Domain>Data` only. As with `…Live`,
+  only the composition root imports a source target and injects it as the protocol.
+
+```
+GalleryView  →  GalleryUI  →  GalleryData   (protocols + shared models)
+                                  ↑
+         CameraRollGalleryData, CloudDriveGalleryData   (one target per source)
+```
+
+**Red flag:** a shared, reusable package that switches on its callers' kinds or holds a caller's
+own type. It must not couple to its callers: move that code into the caller's (source's) target.

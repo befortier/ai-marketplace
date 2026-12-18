@@ -59,7 +59,7 @@ Available references:
    - Existing `NetworkService` usage or conformances to understand naming patterns
    - Folder structure conventions in the package
    - Any existing services or repositories to understand naming patterns
-   - Whether `swift-async-algorithms` is already a dependency in `Package.swift` (needed for `combineLatest`/`chain` in ViewModels that observe multiple stores)
+   - Whether `swift-async-algorithms` is already a dependency in `Package.swift` (needed for `combineLatest`/`chain` in `Get<Thing>StreamUseCase`s that join stores — see the `ios-join-async-stream` skill)
 
 Present what you found and confirm the domain name and package location with the user.
 
@@ -71,7 +71,7 @@ Present what you found and confirm the domain name and package location with the
    - Use `String` for URLs, enums, status fields
    - No Swift enums in DTOs
 3. Present the DTO to the user for approval
-4. On approval, generate the file + its deserialization test
+4. On approval, generate the file and its tests per the reference
 5. Wait for user confirmation before moving on
 
 ### Phase 2: Domain Model

@@ -39,10 +39,14 @@ of them is not a container.
    It exposes the held state; it does not add methods of its own. It also does NO work in
    `init` — `init` only stores the dependencies passed to it. Any logic (starting a
    subscription, seeding a cache) belongs in a bootstrap use case, not the container.
-5. **Is `Sendable`.** A container is shared across the scope's flows and concurrency
-   domains; it must be `Sendable`.
+5. **Is `Sendable`, not `@MainActor`.** A container is shared across the scope's flows and
+   concurrency domains; it must be `Sendable`. No `@MainActor` on non-UI holders, stores
+   or analytics recorders: their safety comes from a `Mutex` or an `actor`, not main-actor
+   isolation.
 6. **Mutable state is protected via a mutex.** Any mutable state the container holds is
    guarded by a `Mutex` (Swift `Synchronization`). No unsynchronized `var`.
+7. **Holds no other container.** A container never holds or depends on another container.
+   The scope holds containers side by side.
 
 ## Decision guide — do I need a container?
 
@@ -82,32 +86,34 @@ Ask one question: **does this thing carry in-memory state with a lifetime?**
 
 A feature container holds a store (the in-memory state) and a subscription it keeps alive
 for the scope's lifetime. It is a plain `Sendable` holder: no functions, no `init` logic,
-mutable state behind a real `Mutex` from Swift's `Synchronization` framework. A separate
-bootstrap use case starts the subscription.
+mutable state behind a `Mutex` (Swift `Synchronization`). A separate bootstrap use case
+starts the subscription.
 
 ```swift
 import Synchronization
 
-/// Holds the feature domain's scope-lived state: the in-memory `store` and the
-/// subscription kept alive for as long as the scope lives. A plain holder — no
-/// functions, no `init` logic. Created on scope start; the bootstrap use case
-/// starts its subscription, and the scope cancels it on teardown.
-///
-/// Holds the STORE (state), not a repository: a repository is a stateless struct,
-/// so it is composed on access in the app, never stored here.
+public protocol SomeStore: Sendable {}
+
+/// Holds the feature's in-memory `store` and its scope-lived subscription.
+/// A plain holder: no functions, no `init` logic.
 public final class FeatureContainer: Sendable {
     /// The in-memory state this container exists to hold.
     public let store: any SomeStore
 
-    /// Mutable state shared across concurrency domains, behind a real `Mutex`
-    /// (Swift `Synchronization`). The bootstrap use case writes the task here;
-    /// the scope cancels it on teardown.
-    public let subscription = Mutex<Task<Void, Never>?>(nil)
+    /// Written by the bootstrap use case, cancelled by the scope on teardown.
+    public let subscription = TaskSlot()
 
     /// `init` only stores the dependency passed in — no composition, no work.
     public init(store: any SomeStore) {
         self.store = store
     }
+}
+
+/// `Mutex` can't be copied, so the container and its use case share it through this class.
+public final class TaskSlot: Sendable {
+    public let task = Mutex<Task<Void, Never>?>(nil)
+
+    public init() {}
 }
 ```
 
@@ -118,21 +124,39 @@ that can be exercised on its own:
 ```swift
 /// Starts the container's scope-lived subscription. Lives outside the container
 /// so the container stays a plain holder and this logic is testable in isolation.
-struct BootstrapFeatureContainerUseCase {
-    func callAsFunction(container: FeatureContainer) {
-        container.subscription.withLock { task in
+public struct DefaultBootstrapFeatureUseCase: BootstrapFeatureUseCase {
+    private let subscription: TaskSlot
+    private let store: any SomeStore
+
+    public init(subscription: TaskSlot, store: any SomeStore) {
+        self.subscription = subscription
+        self.store = store
+    }
+
+    public func callAsFunction() {
+        subscription.task.withLock { task in
             guard task == nil else { return }   // idempotent — a second call is a no-op
-            task = Task {
-                // observe a websocket / repository stream and feed the store
+            task = Task { [store] in
+                // observe a websocket / repository stream and feed `store`
             }
         }
     }
 }
+
+// DefaultBootstrapFeatureUseCase+Init.swift (app target): reads the members off the container.
+extension DefaultBootstrapFeatureUseCase {
+    init(container: FeatureContainer) {
+        self.init(subscription: container.subscription, store: container.store)
+    }
+}
 ```
 
+The use case takes the task slot and the store, never the whole container (see the
+`ios-use-case` skill).
+
 The bootstrap use case **is** the subscription's lifetime owner — no separate starter or
-observation types. The first authenticated surface invokes it once; the store-only-if-nil
-guard makes a stray second call harmless.
+observation types. The app calls it once at session start; the store-only-if-nil guard
+makes a stray second call harmless.
 
 Notes tying this back to the rules:
 
@@ -144,8 +168,8 @@ Notes tying this back to the rules:
   absent here — composed on access in the app from the held `store`.
 - **`Sendable` (rule 5):** the class is `Sendable`; `store` is `Sendable` and the `Mutex`
   guards the only mutable state.
-- **Mutex (rule 6):** the mutable `subscription` lives behind a real `Mutex` from
-  `Synchronization`, written by the bootstrap use case and the scope's teardown.
+- **Mutex (rule 6):** the mutable `subscription` lives behind a `Mutex`, written by the
+  bootstrap use case and the scope's teardown.
 - **Protocol-typed state is explicit:** held protocol state is declared `any SomeStore`,
   never a bare protocol name.
 
@@ -164,10 +188,11 @@ duration of the scope and tears it down — cancelling the subscription — when
 ## Containers always exist
 
 Create the container unconditionally when its scope starts. Never wrap it in an
-availability layer — no `isInitialized` flags, no membership checks deciding whether the
+availability layer — no "is this container initialized" flags, no membership checks deciding whether the
 container gets created, no optional container on the scope. A container is just held state
 and is cheap to hold; whether the *feature* is shown is a rendering decision, not the
-container's concern.
+container's concern. Gate behavior with a flag in the use case (see the `ios-use-case:use-case`
+skill, feature flags reference); the container still exists.
 
 ## Cross-links
 

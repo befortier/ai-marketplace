@@ -1,6 +1,6 @@
 ---
 name: make-data-layer
-description: iOS data layer reference — DTO, domain model, mapper, network service, AsyncStream store, and repository conventions. Loaded by the make-data-layer agent as its knowledge base.
+description: iOS data layer conventions — DTO, domain model, mapper, network service, AsyncStream store, and repository. Use when writing or reviewing code that fetches or persists data in an iOS feature package, including UserDefaults or file storage. Also loaded by the make-data-layer agent as its knowledge base.
 ---
 
 # iOS Data Layer Reference
@@ -13,7 +13,7 @@ Architecture conventions for building data layers in iOS feature packages. The `
 Network (API)
   → Remote<Domain>Service        (async throws, returns DTO)
     → <Domain>DTO                (Decodable + Sendable + Hashable)
-      → <Domain>Mapper           (DTO → Domain Model)
+      → Default<Domain>Mapper          (DTO → Domain Model)
         → <Domain> (model)       (Sendable + Hashable)
           → Default<Domain>Repository  (coordinates service + mapper + store)
             → InMemory<Domain>Store    (actor, AsyncStream)
@@ -47,7 +47,7 @@ Read [references/mapper.md](references/mapper.md) for the full pattern.
 
 Key rules:
 - Sendable struct with `@Mocked` protocol
-- Protocol: `<Domain>Mapping` / Implementation: `<Domain>Mapper`
+- Protocol: `<Domain>Mapping` / Implementation: `Default<Domain>Mapper`
 - String→enum conversion happens here
 - Typed error enum: `<Domain>MappingError`
 
@@ -59,7 +59,7 @@ Key rules:
 - Sendable struct, stateless
 - Protocol: `<Domain>Service` / Implementation: `Remote<Domain>Service`
 - Returns DTO, not domain model
-- Uses Descriptor pattern for requests
+- One endpoint type per request (`Get<Resource>Endpoint`)
 
 ## Step 5: Create the Store
 
@@ -69,7 +69,7 @@ Key rules:
 - Protocol: `<Domain>Store` / Implementation: `InMemory<Domain>Store`
 - Actor-based with `AsyncStream` continuations
 - Stores domain models, not DTOs
-- Operations: `upsert`, `stream`, `removeAll`
+- Members: streams plus named mutations (`upsert`, `removeAll`)
 - Fallible (persistent) stores throw from stream getters — never swallow open errors
 - Record ↔ model conversion for persistent stores: read [references/record-mapping.md](references/record-mapping.md)
 
@@ -85,14 +85,7 @@ Key rules:
 
 ## Step 7: Generate Tests
 
-Each reference file above contains a **Testing** section with layer-specific test patterns. Generate tests alongside each component:
-- DTO: deserialization tests (see dto.md)
-- Domain Model: stub factories (see domain-model.md)
-- Mapper: transformation + fallback + terminal error tests (see mapper.md)
-- Service: descriptor + client call verification (see network-service.md)
-- Store: stream emission + replay tests (see store.md)
-- Record mapping: round-trip + unknown-kind tests (see record-mapping.md)
-- Repository: orchestration + error propagation tests (see repository.md)
+Test the rules, skip the wiring. Each reference's **Testing** section says what to test and what to skip.
 
 ## File Organization
 
@@ -105,12 +98,12 @@ Each reference file above contains a **Testing** section with layer-specific tes
 │   ├── <Domain>DTO.swift              (one file per type)
 │   └── <Nested>DTO.swift
 ├── Wire/
-│   ├── <Domain>Mapper.swift           (protocol + implementation)
+│   ├── Default<Domain>Mapper.swift    (protocol + implementation)
 │   └── <Domain>MappingError.swift
 ├── Network/
 │   ├── <Domain>Service.swift          (protocol)
 │   ├── Remote<Domain>Service.swift    (implementation)
-│   └── Get<Resource>Descriptor.swift
+│   └── Get<Resource>Endpoint.swift
 ├── Store/
 │   ├── <Domain>Store.swift            (protocol)
 │   └── InMemory<Domain>Store.swift    (actor implementation)
@@ -129,8 +122,10 @@ Each reference file above contains a **Testing** section with layer-specific tes
 
 ## Guidelines
 
-- **Scan the package first.** Match existing HTTP client types, folder structure, and naming.
+- **Scan the package first.** Match the package for HTTP client, folder layout and naming. A new type still follows this skill, never a neighbouring static or `@MainActor` helper; the package wins only when you edit an existing type.
+- **Naming.** An implementation is `Default<X>` unless a word names its backing (`Remote<X>Service`, `InMemory<X>Store`).
 - **Don't over-generate.** If the feature only reads data (no persistence), skip the store and have the repository return directly.
 - **One service per domain.** Don't add methods to unrelated services.
 - **Protocols for everything testable.** Every dependency gets a `@Mocked` protocol.
+- **No default values on designated inits.** Exception: a package-internal mapper may default to its `Default…` implementation. Test stub factories keep theirs.
 - **Docs are one or two lines.** Doc comments state intent — no narration, no restating the signature.
