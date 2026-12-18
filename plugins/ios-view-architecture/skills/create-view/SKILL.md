@@ -1,6 +1,6 @@
 ---
 name: create-view
-description: Scaffolds iOS SwiftUI features in a consistent architecture — ViewModel, ViewState, Mapper, loading and error states, previews, and navigation — and gives the recipe for adding a feature to an existing ViewModel. Use when creating a new view, feature, or screen in a SwiftUI project, or when adding state, actions, or one-time effects to an existing ViewModel or view.
+description: Scaffolds iOS SwiftUI features in a consistent architecture — ViewModel, ViewState, Mapper, loading and error states, previews, and navigation. Use when creating a new view, feature, or screen in a SwiftUI project, or when adding state, actions, or one-time effects to an existing ViewModel or view.
 ---
 
 # Create View
@@ -49,7 +49,7 @@ For sub-views, place them under `Views/` — see [File Structure](#file-structur
 
 **3. Mapper** — Read [references/mapper.md](references/mapper.md). `MyFeatureViewStateMapping` protocol + `DefaultMyFeatureViewStateMapper`; `Sendable`; domain in, view state out; injected into ViewModel.
 
-**4. ViewModel** — Read [references/view-model.md](references/view-model.md). `@MainActor final class` + `ObservableObject` + `@Published` (`@Observable` needs iOS 17); `@Published private(set) viewState` is the **only** stored state; dependencies as protocols; async handlers, one per view layer — the view owns task lifetimes. Adding a feature to an existing ViewModel that does not follow this shape? Use [Editing a Legacy ViewModel](references/view-model.md#editing-a-legacy-viewmodel).
+**4. ViewModel** — Read [references/view-model.md](references/view-model.md). `@MainActor final class ObservableObject`; `@Published private(set) viewState` is the **only** stored state; dependencies as protocols; async handlers, one per view layer — the view owns task lifetimes.
 
 **5. Loading strategy** — Read [references/loading-states.md](references/loading-states.md) for `LoadingState` vs `FailableLoadingState`.
 
@@ -59,7 +59,7 @@ For sub-views, place them under `Views/` — see [File Structure](#file-structur
 - Action enum per view layer; parents wrap child actions before routing to ViewModel
 - Bodies under 30 lines; extract sections as `@ViewBuilder` computed properties
 - Lists and sections stay non-generic about row parts. When a row needs a caller-supplied part (a trailing menu, a badge), make the **row** generic over that slot and give the list/section a row builder `(RowViewState) -> Row`; the caller composes the row. Do not thread slot generics through list or section types.
-- A view with more than one visual state gets one `#Preview` per state, at the bottom of its file; fixtures live in `<X>ViewState+Preview.swift`
+- One `#Preview` per visual state, fixtures in `<X>ViewState+Preview.swift` — read [references/previews.md](references/previews.md)
 
 ## File Structure
 
@@ -90,7 +90,7 @@ For an engine-style view target (one VM, many phases) the layout is more structu
 
 ## Guidelines
 
-- **Scan the project first.** Use existing names and layout when you edit existing code. A NEW type follows this skill, not a neighbour's legacy pattern (flat flags, statics, a `Mapper` protocol). When the surrounding ViewModel holds flat flags, do not copy them: follow [Editing a Legacy ViewModel](references/view-model.md#editing-a-legacy-viewmodel).
+- **Scan the project first.** Use existing names and layout when you edit existing code. A NEW type follows this skill, not a neighbour's legacy pattern (flat flags, statics, a `Mapper` protocol).
 - **Don't over-generate.** A static info view doesn't need a Mapper or NavigationDestination.
 - **Actions bubble up, state flows down.** Views never mutate state directly.
 - **Each sub-view gets only its slice.** Don't pass the full screen state to a child.

@@ -23,6 +23,8 @@ func onRowTapped(_ row: RowViewState) async {
 
 **Single exit** — a feature with exactly one way out uses a payload-free `onAction: () async -> Void`. No enum, no extra file.
 
+In an app that uses SwiftUI navigation roots, a push can instead be a `NavigationLink(value:)` of the destination enum; the composer maps it (see the `ios-composition` skill).
+
 ## NavigationDestination Enum
 
 Navigation payloads are a `Sendable, Hashable` enum. Names describe **where to go**, not what happened:
@@ -50,16 +52,7 @@ enum HeaderAction {
 
 ## Handling in the App
 
-The composer wires `onAction` to a `Default<Feature>NavigationHandler` — a small type in the main app, next to the composition, that switches exhaustively over the action enum and performs the push/present/dismiss (and any failure toast) itself. The feature has no knowledge of what happens next. See the `ios-composition` skill for the handler shape.
-
-```swift
-// Composition layer
-let handler = DefaultMyFeatureNavigationHandler(...)
-let viewModel = MyFeatureView.ViewModel(
-    ...,
-    onAction: { await handler.handle($0) }
-)
-```
+The app decides what each action does (see the `ios-composition` skill). The feature knows nothing about it.
 
 ## Rules
 

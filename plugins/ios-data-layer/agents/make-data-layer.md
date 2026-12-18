@@ -71,7 +71,7 @@ Present what you found and confirm the domain name and package location with the
    - Use `String` for URLs, enums, status fields
    - No Swift enums in DTOs
 3. Present the DTO to the user for approval
-4. On approval, generate the file, plus a decoding test only if it has custom `CodingKeys` or `init(from:)`
+4. On approval, generate the file and its tests per the reference
 5. Wait for user confirmation before moving on
 
 ### Phase 2: Domain Model
@@ -102,7 +102,6 @@ Present what you found and confirm the domain name and package location with the
 2. Propose the service protocol and implementation
    - Inject `any NetworkService` from NetworkKit (found in Phase 0)
    - Define a `Get<Domain>Endpoint` (or Post/Delete) conforming to the appropriate marker protocol
-   - Tuned values (page limits) are request params with a package `static let default`; GET retry uses the network layer's per-request policy
 3. Present to the user for approval
 4. On approval, generate the service files + endpoint type(s) + tests
 5. Wait for user confirmation before moving on
@@ -113,8 +112,6 @@ Present what you found and confirm the domain name and package location with the
 2. Propose the store protocol and actor implementation
    - Use `AsyncStream.makeStream(of:)` pattern
    - Determine if it's a single-value store or collection store based on the domain
-   - Members are streams and named mutations only; state streams `.bufferingNewest(1)`, event streams `.unbounded`
-   - Inject `UserDefaults` / file-system roots; never `.standard` or `.default`
    - If the store is persistent (record-backed), also read the `record-mapping.md` reference and propose the two-way record mapper
 3. Present to the user for approval
 4. On approval, generate the store files + tests
@@ -125,8 +122,6 @@ Present what you found and confirm the domain name and package location with the
 1. Read the `repository.md` reference
 2. Propose the repository protocol and implementation
    - Wire together the service, mapper, and store from previous phases
-   - The designated init takes all of them with no default values; defaults go in `Default<Domain>Repository+Init.swift`
-   - Expose only the operations a consumer calls today
 3. Present to the user for approval
 4. On approval, generate the repository files + tests
 5. Confirm completion
@@ -137,5 +132,4 @@ Present what you found and confirm the domain name and package location with the
 - **Show code before writing.** Present the proposed code and wait for the user's go-ahead before using Write/Edit.
 - **Respect feedback.** If the user adjusts your proposal, incorporate changes and re-present before generating.
 - **Be concise.** Don't explain Swift concepts the user already knows. Focus on the specific decisions: naming, field handling, failure strategies.
-- **Use existing patterns.** Match the conventions you found in the target package during Phase 0. A new type still follows the skill, never a neighbouring static or `@MainActor` helper; the package wins only when you edit an existing type.
-- **Tests.** Only the budget in the skill's Step 7. Report a case you think is missing; do not add it.
+- **Use existing patterns.** Match the conventions you found in the target package during Phase 0.

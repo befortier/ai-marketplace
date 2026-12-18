@@ -1,6 +1,6 @@
 ---
 name: composition
-description: Composes a feature's dependency graph and infers the app's navigation tree with stateless enum composers that take the app session (a pure-holder scope), local state, and closures. Wiring and navigation only — no business logic, analytics, network, or unit tests. Use when wiring a feature, building the composition root or app-session builder, adding convenience initializers, deciding where a feature flag or remote value is read, or discussing composers, feature containers, and scopes.
+description: Composes a feature's dependency graph and infers the app's navigation tree with stateless enum composers that take the app session (a pure-holder scope), local state, and closures. Wiring and navigation only — no business logic, analytics, network, or unit tests. Use when wiring a feature, building the composition root or app-session builder, adding convenience initializers, or discussing composers, feature containers, and scopes.
 ---
 
 # Composition
@@ -17,7 +17,7 @@ Composition assembles a feature's raw dependencies into a working graph and infe
 6. **Navigation is inferred only in composition.** Packages defer navigation upward — the app is the only layer that sees every feature.
 7. **Composition is wiring + navigation only.** No business logic, no analytics, no network calls. A composer builds the thing that calls; it never calls.
 8. **Composition has no unit tests.** Composition is wiring — there is nothing to unit-test, and the *urge* to test a composer means logic leaked in. Move that logic out, and test it there.
-9. **Composition reads feature flags and remote values** and passes them on as `Bool`s, and closures for late reads. Nothing below it touches the flag source (see [Feature flags and remote values](#feature-flags-and-remote-values)).
+9. **Composition reads feature flags and remote values** and hands them over as a `Bool` or a `@Sendable () -> Bool`; nothing below it reads the flag source (see the `ios-use-case:use-case` skill, feature flags reference).
 
 ## What composition is — and is not
 
@@ -39,29 +39,15 @@ A composer is a stateless `enum` with a single `static func make(...)`. It takes
 ```swift
 enum SomeFeatureViewComposer {
     @MainActor
-    static func make(
-        session: AppSession,
-        entryPoint: EntryPoint,
-        onAction: @escaping (SomeFeatureAction) async -> Void
-    ) -> SomeFeatureView {
+    static func make(session: AppSession, entryPoint: EntryPoint) -> SomeFeatureView {
         // The view takes its ViewModel as an @autoclosure; @StateObject builds it once.
-        SomeFeatureView(
-            viewModel: SomeFeatureView.ViewModel(
-                session: session,
-                entryPoint: entryPoint,
-                onAction: onAction
-            )
-        )
+        SomeFeatureView(viewModel: SomeFeatureView.ViewModel(session: session, entryPoint: entryPoint))
     }
 }
 
 // SomeFeatureViewModel+Init.swift (app target): pure wiring off the session.
 extension SomeFeatureView.ViewModel {
-    convenience init(
-        session: AppSession,
-        entryPoint: EntryPoint,
-        onAction: @escaping (SomeFeatureAction) async -> Void
-    ) {
+    convenience init(session: AppSession, entryPoint: EntryPoint) {
         let repository = DefaultSomeFeatureRepository(
             networkService: session.networkService,
             store: session.someFeatureContainer.store
@@ -69,14 +55,15 @@ extension SomeFeatureView.ViewModel {
         self.init(
             entryPoint: entryPoint,
             getModelStream: DefaultGetSomeModelStreamUseCase(repository: repository),
-            mapper: DefaultSomeFeatureViewStateMapper(),
-            onAction: onAction
+            mapper: DefaultSomeFeatureViewStateMapper()
         )
     }
 }
 ```
 
 The view never takes services or use cases: it takes its ViewModel, built through a `+Init` convenience initializer (see [The `+Init` convention](#the-init-convention)). The `+Init` **constructs** the repository that makes network calls; nothing here makes a call itself. There is no business logic and no analytics — just wiring, the first allowed job. `someFeatureContainer` comes off the session (Rule 4), not as a separate parameter.
+
+A composer takes an `onAction` closure only when its callers need different behavior for the feature's exits; otherwise it wires the feature's navigation itself (see [Navigation](#navigation-belongs-to-composition-only)).
 
 Mark `make` `@MainActor` only when it must be — e.g. when it constructs a `View` or touches main-actor-isolated state. Put `@MainActor` on the `static func`, never on a struct or init: composers are enums and have neither.
 
@@ -160,24 +147,6 @@ struct DefaultPrefetchProjectUseCase: PrefetchProjectUseCase {
 let prefetch = DefaultPrefetchProjectUseCase(queue: FetchQueue.shared)  // the only line left in composition
 ```
 
-## Feature flags and remote values
-
-Composition is the only code that touches the flag source. It hands over a `Bool` (a kill switch whose value may be fixed for the life of the type) or a `@Sendable () -> Bool` (any flag that may change after the type is built, any flag the provider may not have loaded yet, and every flag that records an exposure, such as an experiment). Exactly one type consumes it: the layer that owns the behavior, or for a visibility-only flag the mapper. "Read once" means one consumer decides; no layer below it checks again. Every other dependency stays non-optional.
-
-- **Kill switch:** checked once, first, in the entry point of the owning layer. Off runs today's path.
-- **Experiment, or any read that records an exposure:** a closure, checked once, last, after every other guard has decided the user reached the affected condition.
-- **Not ready:** a read before the provider has loaded counts as off for that call. Never store the result, never read through a lazy property. If a mid-session flip would split one user's experience, decide once and hold the result in the session's scope-lived holder (see the `ios-container` skill), only after the provider is ready.
-- **Mapper-only:** a flag that only hides UI over data that already flows goes to the mapper. If the feature also adds a fetch, write, event or subscription, the owning layer needs the same flag as a second consumer.
-
-```swift
-DefaultSyncProjectUseCase(
-    isEnabled: { session.featureFlags.isEnabled(.projectSync) },  // late read: the flag can flip
-    repository: DefaultProjectRepository(session: session)        // always injected, never nil when off
-)
-```
-
-A remote-tuned value that is not a flag (a limit, a batch size) is not a type-level input. The use case at the top takes the closure and passes the value down as a request parameter (see the `ios-data-layer:make-data-layer` skill, Request Policy). Never an init parameter on a service or repository.
-
 ## Composers take the app session, not a bag of fields
 
 A composer's signature is **`(session, local state, closures)`**. Read the held containers and clients off the session *inside* the composer — never thread them in as separate parameters. A composer that takes six or nine individual session fields is the smell this rule exists to kill: take the session and read what you need.
@@ -217,77 +186,14 @@ Stateless leaves — recorders, vendor clients wrapping static APIs — are cons
 
 Composition is wiring + navigation, so there is nothing to unit-test: a test that only asserts "the graph builds" or "this field is wired" is low value and churns on every refactor. More importantly, the *temptation* to write a composition test is a signal — if a composer has behavior worth asserting, that behavior is logic that leaked into composition. Move it to a use case, view model, or repository, and test it there. Keep the composition layer test-free.
 
-The navigation handler (see [The navigation handler](#the-navigation-handler)) sits below the composer and follows the same rule — it performs navigation effects; logic that wants a test belongs elsewhere.
+A navigation handler (see [navigation-handler.md](references/navigation-handler.md)) sits below the composer and follows the same rule — it performs navigation effects; logic that wants a test belongs elsewhere.
 
 ## Navigation belongs to composition, only
 
-**Composition is the ONLY place it is okay to infer the navigation tree.** A composed view defers navigation upward: its ViewModel sends the destination out through `onAction`, and composition decides what comes next by composing the destination. This bubbles navigation out of the feature and up to the app — the only layer that can see every feature.
+**Composition is the ONLY place it is okay to infer the navigation tree.** A feature defers navigation upward; the composer decides what comes next by composing the destination. Pick the approach by whether the app drives navigation with SwiftUI navigation roots (`NavigationStack`). Both are valid:
 
-```swift
-enum MyFeatureViewComposer {
-    @MainActor
-    static func make(session: AppSession, navigator: Navigator) -> MyFeatureView {
-        let handler = DefaultMyFeatureNavigationHandler(session: session, navigator: navigator)
-        return MyFeatureView(
-            viewModel: MyFeatureView.ViewModel(
-                container: session.myFeatureContainer,
-                onAction: { await handler.handle($0) }
-            )
-        )
-    }
-}
-```
-
-`MyFeatureView` knows nothing about the screens it leads to. Its ViewModel awaits `onAction(.open(destination))` with a `MyFeatureNavigationDestination`; the handler maps each destination to the destination composer (passing `session` + the local state each needs). `onAction` is the feature's only exit: the view takes no second navigation closure, and the ViewModel publishes no navigation state. The `create-view` skill defines the action and destination enums.
-
-## The navigation handler
-
-The ViewModel splits view actions in two:
-
-- **Internal** — handled inside the ViewModel (archiving a row is internal state; no navigation).
-- **External navigation** — bubbled out through `onAction` as `.open(MyFeatureNavigationDestination)`. The destination enum models *only* the external destinations, so the handler can switch over them exhaustively.
-
-```swift
-// ViewModel
-func handleContentAction(_ action: ContentAction) async {
-    switch action {
-    case .archiveTapped(let row):
-        await archiveItem(row.id)                     // internal — no navigation
-    case .rowTapped(let row):
-        await onAction(.open(.detail(id: row.id)))    // external — bubbled out
-    }
-}
-```
-
-A `Default<Feature>NavigationHandler` in the main app — where the composition lives — handles the feature's action enum. The effects (push, present, dismiss, toast) happen right there, inline or as private funcs:
-
-```swift
-@MainActor
-final class DefaultMyFeatureNavigationHandler {
-    private let session: AppSession
-    private let navigator: Navigator
-
-    init(session: AppSession, navigator: Navigator) {
-        self.session = session
-        self.navigator = navigator
-    }
-
-    func handle(_ action: MyFeatureAction) async {
-        switch action {
-        case .open(.detail(let id)):
-            navigator.push(DetailComposer.make(session: session, id: id))
-        case .open(.settings):
-            navigator.push(SettingsComposer.make(session: session))
-        case .open(.support):
-            navigator.present(SupportComposer.make(session: session))
-        case .dismissed:
-            navigator.dismiss()
-        }
-    }
-}
-```
-
-The composer builds the handler and passes `{ await handler.handle($0) }` as the ViewModel's `onAction`.
+- **SwiftUI navigation roots:** the composer maps the feature's navigation value to the composed destination view. See [navigation-native.md](references/navigation-native.md).
+- **An imperative navigator:** the composer builds a `Default<Feature>NavigationHandler` and wires the feature's `onAction` to it. See [navigation-handler.md](references/navigation-handler.md).
 
 ## Packages just expose raw initializers
 
@@ -306,8 +212,7 @@ extension SomeFeatureView {
         public init(
             entryPoint: EntryPoint,
             getModelStream: any GetSomeModelStreamUseCase,
-            mapper: any SomeFeatureViewStateMapping,
-            onAction: @escaping (SomeFeatureAction) async -> Void
+            mapper: any SomeFeatureViewStateMapping
         ) { /* store dependencies only */ }
     }
 }
@@ -316,9 +221,9 @@ extension SomeFeatureView {
 ## Inputs, in one place
 
 - **App session (the scope)** — the signed-in pure-holder value (`AppSession`) that owns the session-lived dependencies: the session, the shared clients, and the feature containers. Authenticated dependencies cannot be composed without it. Built by its builder; never composes in its own `init`.
-- **Feature containers** — `Sendable` per-feature holders of scope-lived state (a socket subscription, an in-memory store), **held by the session** and read off it (not a separate composer parameter). They hold no functions and no init logic; mutable state sits behind a lock (`OSAllocatedUnfairLock` below iOS 18). See the `ios-container` skill.
+- **Feature containers** — `Sendable` per-feature holders of scope-lived state (a socket subscription, an in-memory store), **held by the session** and read off it (not a separate composer parameter). They hold no functions and no init logic; mutable state sits behind a [`Mutex`](https://developer.apple.com/documentation/Synchronization/Mutex). See the `ios-container` skill.
 - **Local state** — state inferable only from a local action or local state, **not** global state. A navigation phase or a selected id is the canonical example.
-- **Closures** — the `onAction` exit the composer wires to its navigation handler, and flag reads that must stay live.
+- **Closures** — an `onAction` exit, only when callers need different behavior, and flag reads that must stay live.
 
 ## See also
 

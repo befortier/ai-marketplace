@@ -6,7 +6,7 @@ Persistent stores convert between storage records (Realm objects, managed object
 - Core Shape
 - Both Directions on One Type
 - Kind Strings Are Shared Raw-Value Enums
-- Encode Failures Throw — the use case records the event
+- Encode Failures — fatal throws, non-fatal skips and logs
 - Mocking / Rules
 - Testing
 
@@ -81,9 +81,11 @@ enum ItemKindRecordValue: String {
 
 Never write `record.kind = "standard"` in the encode path and `switch record.kind { case "standard": ... }` in the decode path.
 
-## Encode Failures Throw
+## Encode Failures
 
-When encoding for storage can fail (e.g. JSON-encoding a payload field), don't swallow it. The store skips the write and throws a typed error; the calling use case records the analytics event, so the failure is visible in production. Stores never log.
+Stores never log. Whether an encode failure is fatal decides who reports it.
+
+**Fatal** — the item cannot be stored. The store skips the write and throws a typed error; the calling use case records it:
 
 ```swift
 enum ItemRecordError: Error {
@@ -99,14 +101,35 @@ do {
 }
 realm.add(record, update: .modified)
 
-// Repository: persists through its store, rethrows the typed error
-public func save(_ item: Item) async throws { try await store.upsert(item) }
-
-// Calling use case: records the event, then goes on without the write
+// Calling use case — records the event, then goes on without the write
 do {
     try await repository.save(item)
 } catch ItemRecordError.encodeFailed(let id, let underlying) {
     analytics.recordEncodeFailure(id: id, error: underlying)
+}
+```
+
+**Non-fatal** — the rest is still useful. The mapper skips the bad field or item, logs through an injected logger protocol, and returns the rest:
+
+```swift
+@Mocked
+protocol ItemMappingLogging: Sendable {
+    func skippedRecord(id: String, error: any Error)
+}
+
+struct DefaultItemRecordMapper: ItemRecordMapping {
+    let logger: any ItemMappingLogging
+
+    func models(from records: [ItemRecord]) -> [Item] {
+        records.compactMap { record in
+            do {
+                return try model(from: record)
+            } catch {
+                logger.skippedRecord(id: record.id, error: error)
+                return nil
+            }
+        }
+    }
 }
 ```
 
@@ -121,7 +144,8 @@ Records are thread-confined, so the mapping protocol can't be checked `Sendable`
 | One mapper owns both directions | Split directions drift apart silently |
 | Protocol + struct — never `init(record:)` extensions | Keeps conversion injectable and testable |
 | Kind strings via shared raw-value enums | Write and parse can't diverge |
-| Encode failures throw `<X>RecordError.encodeFailed`; the use case records the event | Stores never log; dropped writes stay visible in production |
+| Fatal encode failure: the store throws `<X>RecordError.encodeFailed`; the use case records it | Stores never log; dropped writes stay visible in production |
+| Non-fatal: the mapper skips the item and logs through an injected `@Mocked` logger | The rest of the data still loads; the skip stays visible |
 | `@Mocked(sendableConformance: .unchecked)` with a rationale comment | Records are thread-confined; the compiler can't check it |
 
 ## Testing

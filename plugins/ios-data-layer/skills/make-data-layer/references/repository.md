@@ -3,7 +3,7 @@
 Repositories coordinate the data flow: fetch from service, map to domain, persist in store. They're the boundary that the rest of the app talks to.
 
 ## Contents
-- Core Shape — designated init + `+Init.swift` defaults
+- Core Shape
 - Fetch-and-Return Variant
 - Surface — what a repository exposes
 - Where It Lives / Naming / Rules
@@ -25,7 +25,7 @@ public struct DefaultPointPassRepository: PointPassRepository {
 
     public init(
         service: any PointPassService,
-        mapper: any PointPassLandingMapping,
+        mapper: any PointPassLandingMapping = DefaultPointPassLandingMapper(),
         store: any PointPassStore
     ) {
         self.service = service
@@ -45,16 +45,7 @@ public struct DefaultPointPassRepository: PointPassRepository {
 }
 ```
 
-The designated init takes every dependency, with no default values. Defaults live in a convenience init in `<Type>+Init.swift`:
-
-```swift
-// DefaultPointPassRepository+Init.swift
-extension DefaultPointPassRepository {
-    public init(service: any PointPassService, store: any PointPassStore) {
-        self.init(service: service, mapper: DefaultPointPassLandingMapper(), store: store)
-    }
-}
-```
+The init takes every app-supplied dependency with no default values; the package's pure mapper defaults to its implementation.
 
 ## Fetch-and-Return Variant
 
@@ -82,8 +73,7 @@ public struct DefaultPointPassRepository: PointPassRepository {
 ```
 Repository/
 ├── <Domain>Repository.swift             (protocol)
-├── Default<Domain>Repository.swift      (implementation)
-└── Default<Domain>Repository+Init.swift (convenience init with defaults)
+└── Default<Domain>Repository.swift      (implementation)
 ```
 
 ## Naming
@@ -98,7 +88,7 @@ Repository/
 |------|-----|
 | `@Mocked` protocol | Auto-generates test mocks |
 | Protocol dependencies with `any` | Enables mock injection |
-| Designated init takes every dependency; defaults in `+Init.swift` | No hidden defaults; every dependency is visible where it is wired |
+| No default values on app-supplied dependencies; the pure mapper may default | The app wires what it owns; it never builds the mapper |
 | Only the operations consumers call today | Surface area is maintenance cost |
 | One call per outcome | Callers never coordinate the repository and its store |
 | Tuned values (page limits) are method params, never init params | The value is chosen per request |

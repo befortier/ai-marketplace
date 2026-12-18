@@ -119,7 +119,7 @@ final class ViewModel: ObservableObject {
 
 ## Feature Flags That Only Hide or Show UI
 
-If a feature flag only decides whether some UI shows, the mapper takes it as an init `Bool`. Composition reads the flag and passes the `Bool`; use cases and views never read it. Use this only when the data is already fetched today and nothing new runs because of the flag. If the feature adds a fetch, write, analytics event or subscription, that behavior needs its own check in the layer that owns it; composition passes the same flag to both the owner and the mapper. See the `ios-composition` skill, Feature flags and remote values.
+If a feature flag only decides whether some UI shows, the mapper takes it as an init `Bool`; composition reads the flag, and use cases and views never do. Any behavior behind the flag is not UI-only: see the `ios-use-case:use-case` skill, feature flags reference.
 
 ```swift
 public struct DefaultRowViewStateMapper: RowViewStateMapping {
@@ -156,5 +156,5 @@ enum MyMappingError: Error {
 | A mapper, never an `init(from:)` on a view state or model | The mapping stays injectable and testable |
 | One sub-mapper per sub-ViewState | Each mapper stays small, with a small test surface |
 | Dependencies are required init parameters; defaults live in `+Init` | No hidden wiring in the designated init |
-| A flag that only hides UI over data that already flows is a mapper init `Bool` | One layer decides visibility; new behavior needs its own check in its owning layer |
+| A flag that only hides UI is a mapper init `Bool` | One layer decides visibility |
 | `map` does not throw, except a typed error for unrenderable input | Callers handle specific failures |

@@ -1,6 +1,6 @@
 ---
 name: swift-mocking
-description: Guidance on the swift-mocking package (@Mocked macro) for generating test mocks from protocols in Swift. Use when mocking protocols, stubbing dependencies, asserting on invocations in Swift unit tests, setting up a package for @Mocked, or choosing between a generated mock and a handwritten fake.
+description: Guidance on the swift-mocking package (@Mocked macro) for generating test mocks from protocols in Swift. Use when mocking protocols, stubbing dependencies, asserting on invocations in Swift unit tests, or setting up a package for @Mocked.
 ---
 
 # Swift Mocking
@@ -116,7 +116,6 @@ async/throwing variants) expose `callCount` (plus `returnedValues` or `thrownErr
   |---|---|
   | Stubbed returns, thrown errors, argument checks | The generated `<Protocol>Mock` |
   | A mock of a protocol that inherits another (the macro can't apply) | A hand-written `@MockedMembers` mock (references/advanced-mocks.md) |
-  | Control over timing: a stream gate the test opens, or a signal on the second `next()` | A handwritten fake in the test target |
 
 - **Test doubles live in test targets.** A hand-written protocol implementation that exists
   only for tests (an `InMemoryXManifest`, an `XServiceStub`) does not go in a production

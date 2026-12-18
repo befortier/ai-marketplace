@@ -201,7 +201,7 @@
     },
     {
       "name": "swift-state-modeling",
-      "description": "Model Swift view state, domain models and DTOs so invalid combinations cannot be written: enums over Bool pairs, Optional over sentinel cases, associated values for kind-specific fields, exhaustive switches, required init parameters, one fact in one place, and thrown errors instead of a failure nil. Use when adding a Bool, an optional, a .none or .empty case, a kind field, a default: branch or a defaulted parameter.",
+      "description": "Shape Swift view states, domain models and DTOs so invalid states cannot be written: enums over Bool pairs, no sentinels, exhaustive switches, required parameters, one fact in one place, thrown errors instead of a failure nil. Use when adding a Bool, an optional, a .none or .empty case, a kind field, a default: branch or a defaulted parameter.",
       "version": "1.0.0",
       "source": "./plugins/swift-state-modeling",
       "author": {
@@ -360,7 +360,7 @@
     },
     {
       "name": "ios-feature-builder",
-      "description": "Plan-only orchestrator for building a new iOS feature end-to-end. Walks an approval-gated, ordered flow — modularization, view architecture, data layer, use cases, container, composition, strings, analytics and flags, tests, PR stack, skill audit — and delegates each step to its specialist skill, ending in a comprehensive handoff plan. Use when starting a brand-new iOS feature and you want a reviewed plan before any code is written.",
+      "description": "Plan-only orchestrator for building a new iOS feature end-to-end. Walks an approval-gated, ordered flow — modularization, view architecture, data layer, use cases, container, composition, strings, tests, PR stack, skill audit — and delegates each step to its specialist skill, ending in a comprehensive handoff plan. Use when starting a brand-new iOS feature and you want a reviewed plan before any code is written.",
       "version": "1.1.0",
       "source": "./plugins/ios-feature-builder",
       "author": {

@@ -1,6 +1,6 @@
 ---
 name: use-case
-description: Defines the use case pattern — one unit of business logic as a Sendable struct behind a @Mocked protocol, invoked through callAsFunction. Use when the user asks to "create a use case", "add a use case", "implement a use case", "write a use case", "new use case", when deciding whether logic earns a use case, when adding launch or cleanup work, when business logic reads a feature flag, or when discussing use case injection, callAsFunction, or the DefaultXxxUseCase naming convention.
+description: Defines the use case pattern — one unit of business logic as a Sendable struct behind a @Mocked protocol, invoked through callAsFunction. Use when the user asks to "create a use case", "add a use case" or "new use case", when deciding whether logic earns one, when adding launch or cleanup work, when any layer reads a feature flag, or when discussing use case injection, callAsFunction, or the DefaultXxxUseCase naming convention.
 ---
 
 # Use Case Pattern
@@ -22,37 +22,9 @@ struct DefaultToggleUserReactionUseCase: ToggleUserReactionUseCase {
 }
 ```
 
-### Add, skip, or extend
+### Extend before adding
 
-The first row that matches wins.
-
-| If the logic… | Then |
-|---|---|
-| belongs to a noun that already has a use case (deleting a thread's files → `DeleteThreadUseCase`) | Extend that use case; don't add a sibling |
-| only loops over another use case | Don't add one; call that use case from its caller |
-| reads a flag that changes behavior, and no lower layer (infra type, repository) owns that behavior | Add one and read the flag there (see [Feature Flags](#feature-flags)). If a lower layer owns it, the check goes there; if the flag only hides UI, it belongs in the mapper |
-| only calls a store or one repository method | Don't add one; inject the store or repository |
-| is ViewModel logic that touches 2+ dependencies | Add one |
-| sits in a client or service and goes beyond one request (a follow-up call, a fan-out, a sync) | Add one; the client keeps one request per method |
-| logs an analytics event as part of an outcome a use case already decides (store work + event) | That use case records it through the recorder; a store never does. A tap or "shown" event stays in the ViewModel's recorder call (see the `ios-view-architecture:create-view` skill) |
-| deletes, prunes or cleans up across 2+ stores or files | Add one (one call to one store: inject the store) |
-| has outcomes the caller branches on | Add one that returns an outcome enum |
-
-An outcome enum names each branch; `nil` means "nothing new applies" and the caller keeps its existing path:
-
-```swift
-enum InsufficientCreditOutcome: Sendable, Equatable {
-    case topUp(TopUpOffer)
-    case paywall(PaywallConfig)
-}
-
-@Mocked
-protocol HandleInsufficientCreditUseCase: Sendable {
-    func callAsFunction() async -> InsufficientCreditOutcome?
-}
-```
-
-To shape a result type (enum, optional or flags), use the `swift-state-modeling:state-modeling` skill.
+A use case joins domains. Before adding one, extend the use case that owns the noun: new delete logic for a thread goes into `DeleteThreadUseCase`, not a sibling. A prune or cleanup use case grows to cover more domains instead of gaining a sibling.
 
 ## Structure
 
@@ -105,7 +77,7 @@ struct DefaultToggleUserReactionUseCase: ToggleUserReactionUseCase {
 
 ## Narrow Dependencies
 
-A use case takes the members it uses (a store, a lock slot), never the container that holds them. Its designated `init` takes every dependency as a required parameter, with no default values, and is `public` when the use case lives in a package. A `+Init` file in the app target reads the members off the container:
+A use case takes the members it uses (a store, a lock slot), never the container that holds them. Its designated `init` takes every dependency the app supplies as a required parameter, with no default values, and is `public` when the use case lives in a package. A `+Init` file in the app target reads the members off the container:
 
 ```swift
 // Don't: a hard dependency on the whole container
@@ -132,62 +104,16 @@ extension DefaultDiscardDraftsUseCase {
 }
 ```
 
-## Feature Flags
-
-A kill switch is checked once, first, in the entry point of the layer that owns the behavior, as an injected `Bool` or `@Sendable () -> Bool`. A flag that records an exposure (an experiment, or any read logged against the user) is a `@Sendable () -> Bool` checked once, last: after every other guard has decided the user reached the affected condition. Every other dependency is injected non-optional: the flag decides whether a dependency is used, never whether it exists. A flag that only decides whether the UI shows an entry is not a use case input: the mapper takes it (see the `ios-view-architecture:create-view` skill, mapper reference). Composition hands over the value; see the `ios-composition` skill, Feature flags and remote values.
-
-```swift
-struct DefaultSyncProjectUseCase: SyncProjectUseCase {
-    private let isEnabled: @Sendable () -> Bool    // the flag can flip after launch
-    private let repository: any ProjectRepository  // never `(any ProjectRepository)?`
-
-    init(isEnabled: @escaping @Sendable () -> Bool, repository: any ProjectRepository) {
-        self.isEnabled = isEnabled
-        self.repository = repository
-    }
-
-    func callAsFunction(projectId: String) async throws {
-        guard isEnabled() else { return }  // off: nothing new runs; an existing behavior calls its old path here
-        try await repository.sync(projectId: projectId)
-    }
-}
-```
-
 ## Stream Use Cases
 
 - **One stream per question.** When nothing applies, the stream finishes. Don't pair a `Check<Thing>UseCase` with a `Get<Thing>StreamUseCase`.
 - **One observer per responsibility.** A new job gets its own listener use case. Don't add a second job to an existing listener.
 
-## Bootstrap Use Cases
+## References
 
-Launch or cleanup work is a bootstrap use case that the app calls at session start, grouped by purpose: one `SweepStaleFilesUseCase` runs every sweep. Never start this work from a ViewModel or the app delegate.
-
-The session's bootstrap use case runs every step. Its `callAsFunction()` is sync and `@MainActor`: it starts one task per step and returns. `@MainActor` matches its caller, the app's session start; each step's async work runs off the main actor. Each step latches in its own owner, so a repeat call is a no-op:
-
-```swift
-@Mocked
-protocol BootstrapSessionUseCase: Sendable {
-    @MainActor func callAsFunction()
-}
-
-struct DefaultBootstrapSessionUseCase: BootstrapSessionUseCase {
-    private let bootstrapFeed: any BootstrapFeedUseCase
-    private let sweepStaleFiles: any SweepStaleFilesUseCase  // one use case for every sweep
-
-    init(bootstrapFeed: any BootstrapFeedUseCase, sweepStaleFiles: any SweepStaleFilesUseCase) {
-        self.bootstrapFeed = bootstrapFeed
-        self.sweepStaleFiles = sweepStaleFiles
-    }
-
-    @MainActor
-    func callAsFunction() {
-        Task { [bootstrapFeed] in await bootstrapFeed() }
-        Task(priority: .utility) { [sweepStaleFiles] in await sweepStaleFiles() }
-    }
-}
-```
-
-Bootstrap tasks are scope-lifetime work, never view-lifetime. A step that must be cancelled on sign-out is sync: it starts and stores its own `Task` in its container (see the `ios-container` skill). A step that may run to the end is async and is awaited inside the session's `Task`, as above.
+- **Outcome enum** — when the caller branches on the result: [references/outcomes.md](references/outcomes.md). To shape any result type, use the `swift-state-modeling:state-modeling` skill.
+- **Feature flags** — how a flag reaches any layer and where that layer checks it: [references/feature-flags.md](references/feature-flags.md).
+- **Bootstrap** — launch or cleanup work, started at session start: [references/bootstrap.md](references/bootstrap.md).
 
 ## Key Rules
 
@@ -198,35 +124,19 @@ Bootstrap tasks are scope-lifetime work, never view-lifetime. A step that must b
 5. **Earn its keep** — `callAsFunction` does more than forward to a single dependency (see above).
 6. **Inject by intent** — consumers receive the use case named by its purpose, not its implementation.
 7. **Naming** — protocol: `VerbNounUseCase` (e.g., `ToggleUserReactionUseCase`). Implementation: `DefaultVerbNounUseCase`. Stream getters: `Get<Thing>StreamUseCase` (e.g., `GetActiveOrdersStreamUseCase`), still invoked via `callAsFunction()`.
-8. **Narrow, required dependencies** — the designated `init` takes the members it uses, each required; no containers, no default values.
+8. **Narrow, required dependencies** — the designated `init` takes only the members it uses, never a container; each dependency the app supplies is required, with no default value.
 
 ## Injection and Invocation
 
 Inject use cases by their protocol, named after their intent:
 
 ```swift
-@MainActor
-final class SomeViewModel: ObservableObject {
-    @Published private(set) var viewState: ReactionViewState
-    private let toggleUserReaction: any ToggleUserReactionUseCase
+private let toggleUserReaction: any ToggleUserReactionUseCase
 
-    init(toggleUserReaction: any ToggleUserReactionUseCase) {
-        self.toggleUserReaction = toggleUserReaction
-        self.viewState = .idle
-    }
-
-    // Handlers don't throw: a failure becomes view state.
-    func handleReactionTapped(userId: String) async {
-        do {
-            try await toggleUserReaction(for: userId)
-        } catch {
-            viewState = .failed
-        }
-    }
-}
+try await toggleUserReaction(for: userId)
 ```
 
-Notice the call site reads as `toggleUserReaction(for: userId)` — the `callAsFunction()` method allows invoking the use case like a function directly on the property.
+The call site reads as `toggleUserReaction(for: userId)`: `callAsFunction()` lets the property be called like a function. For the ViewModel that holds it, see the `ios-view-architecture:create-view` skill.
 
 ## Reusable Infrastructure Use Cases
 
@@ -240,7 +150,7 @@ Infrastructure helpers are use cases too — the pattern isn't limited to featur
 - [ ] Implementation is a `struct` prefixed with `Default`
 - [ ] Implementation conforms to `Sendable`
 - [ ] Dependencies injected via `init`: required, narrow members, never a container
-- [ ] A flag is read in one place: kill switches first, exposure-recording experiments last. Never read in a layer below
-- [ ] Launch or cleanup work is started by the session's bootstrap use case
+- [ ] A flag read follows [references/feature-flags.md](references/feature-flags.md)
+- [ ] Launch or cleanup work is a bootstrap use case started at session start, never from a ViewModel
 - [ ] Consumers inject the use case by its protocol type, named by intent
 - [ ] Call site invokes the use case directly (e.g., `toggleUserReaction(...)`)

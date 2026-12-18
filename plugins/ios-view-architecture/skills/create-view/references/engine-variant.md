@@ -119,21 +119,21 @@ Named `Exit` because `MyFlowAction` is the engine's inbound action enum. `MyFlow
 
 ### An in-memory ContextStore
 
-Accumulated user input across phases lives in a store held by the ViewModel — not in views, not in each step's `@State`. The VM calls it synchronously inside `handle()`, so it is a lock, not an actor. `Synchronization.Mutex` needs iOS 18; below that use `OSAllocatedUnfairLock(initialState:)` + `withLock`, never held across `await`; an `actor` for async state.
+Accumulated user input across phases lives in a store held by the ViewModel — not in views, not in each step's `@State`.
 
 ```swift
-import os
+import Synchronization
 
+// Thread-safe via Mutex (not an actor) — the VM calls it synchronously inside handle()
 final class ContextStore: Sendable {
-    // AnswerValue is Sendable: the withLock body is @Sendable.
-    private let answersLock = OSAllocatedUnfairLock<[String: AnswerValue]>(initialState: [:])
+    private let mutex = Mutex<[String: AnswerValue]>([:])
 
     func set(_ value: AnswerValue, for key: String) {
-        answersLock.withLock { $0[key] = value }
+        mutex.withLock { $0[key] = value }
     }
 
     func answers() -> [String: AnswerValue] {
-        answersLock.withLock { $0 }
+        mutex.withLock { $0 }
     }
 }
 ```
@@ -197,6 +197,6 @@ Sources/MyFlow/
 | Internal phase enum never published | Phase is an impl detail; the mapper folds it into the view state |
 | `@ViewBuilder` switch, no `AnyView` | Type-safe dispatch; SwiftUI can optimize concrete types |
 | Actions carry intent, not ViewState | The ViewModel resolves intent → state; views stay dumb |
-| `ContextStore` via `OSAllocatedUnfairLock`, not actor | VM calls it synchronously inside `handle()`; `Mutex` needs iOS 18 |
+| `ContextStore` via `Mutex`, not actor | VM calls it synchronously inside `handle()` |
 | `.unknown` on every server-driven enum | Forward-compat: new server payload must not crash old client |
 | Single exit → payload-free closure, multi-exit → one `onAction: (MyFlowExit)` | Don't wrap one case in an enum; destinations stay in `NavigationDestination` |

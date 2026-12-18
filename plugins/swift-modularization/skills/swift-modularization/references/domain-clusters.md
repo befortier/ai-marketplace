@@ -63,6 +63,5 @@ GalleryView  →  GalleryUI  →  GalleryData   (protocols + shared models)
          CameraRollGalleryData, CloudDriveGalleryData   (one target per source)
 ```
 
-**Red flag:** a `switch` over source kinds, or a source's own type (a framework or vendor SDK
-model such as `PHAsset`), inside `<Domain>Data`, `<Domain>UI` or an experience target. Move it into that
-source's target; a new source is then a new target, not edits across the shared ones.
+**Red flag:** a shared, reusable package that switches on its callers' kinds or holds a caller's
+own type. It must not couple to its callers: move that code into the caller's (source's) target.

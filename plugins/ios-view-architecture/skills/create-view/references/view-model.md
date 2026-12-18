@@ -6,7 +6,6 @@ The ViewModel is the single source of truth for a feature. It owns the view stat
 
 - [Core Shape](#core-shape)
 - [`viewState` Is the Only Stored State](#viewstate-is-the-only-stored-state)
-- [Editing a Legacy ViewModel](#editing-a-legacy-viewmodel)
 - [Nesting Convention](#nesting-convention)
 - [Dependencies](#dependencies)
 - [Handlers Are Async; the View Owns Task Lifetimes](#handlers-are-async-the-view-owns-task-lifetimes)
@@ -54,29 +53,6 @@ About to add a second `var`? It is one of:
 | A derived value | In the Mapper — computed there and **set** on the view state; view states carry set values, never computed vars |
 | Something a handler needs | In the action payload — payloads are complete (see [view.md](view.md)) |
 | A task lifetime | In the view — `.task` / `Task { }` |
-
-## Editing a Legacy ViewModel
-
-An existing ViewModel full of stored flags is not a pattern to copy. To add a feature to one:
-
-1. **One state value.** Add ONE `@Published private(set) var <feature>State: <Feature>ViewState` (struct or enum). It holds everything the feature shows.
-2. **A mapper builds it.** Where the data arrives, map and publish: `<feature>State = <feature>Mapper.map(model)`.
-3. **One action enum.** The feature's views emit `<Feature>Action`; the ViewModel handles it in one `handle<Feature>Action(_:) async`. No new closure per button.
-4. **One-time effects use a first-appear modifier** (`.onFirstAppear`, see [One-Time Effects](#one-time-effects)), not `logged*`/`has*` Bool flags.
-5. **No work in `init`.** Loads and subscriptions start from the view's `.task`.
-6. **Derive, don't store.** A value computed from other state is set by the mapper on `<feature>State`, or is a local at its one use site. It never gets another `@Published`.
-
-```swift
-// Bad: parallel flags that can disagree
-@Published var upsellCardTitle: String?
-@Published var isUpsellSheetPresented = false
-@Published var upsellAttempt = 0
-private var loggedUpsellCardShown = false
-
-// Good: one value (card, sheet, attempt) the mapper builds; one handler
-@Published private(set) var upsellState: UpsellViewState?
-func handleUpsellAction(_ action: UpsellAction) async { ... }
-```
 
 ## Nesting Convention
 
@@ -194,37 +170,29 @@ Retry does not call the ViewModel. The root view's Retry bumps a `@State loadAtt
 
 ### Testing the Cancellation Guard
 
-This test needs a handwritten fake, not `@Mocked`: it must know when the second read has started.
+The stream the mocked use case returns signals on its second read, then waits until the consumer is cancelled.
 
 ```swift
-import os
-
-// Signals on the second next(), then waits until the consumer is cancelled.
-struct SecondReadSignalingStream: GetModelStreamUseCase {
-    let model: MyModel
-    let secondRead: AsyncStream<Void>.Continuation
-
-    func callAsFunction() async throws -> AsyncStream<MyModel> {
-        let reads = OSAllocatedUnfairLock(initialState: 0)
-        return AsyncStream {
-            let read = reads.withLock { $0 += 1; return $0 }
-            guard read > 1 else { return model }
-            secondRead.yield()
-            try? await Task.sleep(for: .seconds(60)) // never yields; the cancel ends it
-            return nil
-        }
-    }
+// Counts the stream's reads.
+actor ReadCounter {
+    private var count = 0
+    func next() -> Int { count += 1; return count }
 }
 
 @Test(.timeLimit(.minutes(1))) @MainActor
 func cancelWhileWaitingKeepsTheLastValue() async {
     let (secondRead, signal) = AsyncStream<Void>.makeStream()
+    let reads = ReadCounter()
+    let stream = AsyncStream<MyModel> {
+        guard await reads.next() > 1 else { return .fixture }
+        signal.yield()
+        try? await Task.sleep(for: .seconds(60)) // never yields; the cancel ends it
+        return nil
+    }
+    let getModelStream = GetModelStreamUseCaseMock()
+    getModelStream._callAsFunction.implementation = .returns(stream)
     let mapper = DefaultMyViewStateMapper()
-    let viewModel = ViewModel(
-        getModelStream: SecondReadSignalingStream(model: .fixture, secondRead: signal),
-        mapper: mapper,
-        onAction: { _ in }
-    )
+    let viewModel = ViewModel(getModelStream: getModelStream, mapper: mapper, onAction: { _ in })
     let consumer = Task { await viewModel.start() }
     for await _ in secondRead { break } // first value published; second read waiting
     consumer.cancel()
@@ -233,7 +201,7 @@ func cancelWhileWaitingKeepsTheLastValue() async {
 }
 ```
 
-Pair it with the completion case: a `@Mocked` use case returns a stream that yields one value and finishes, with no cancel, and the state must end in `.failure(mapper.map(LoadError.streamEnded))`. Without the check after the loop, the cancel test fails and the completion test passes.
+Pair it with the completion case: the mocked use case returns a stream that yields one value and finishes, with no cancel, and the state must end in `.failure(mapper.map(LoadError.streamEnded))`. Without the check after the loop, the cancel test fails and the completion test passes.
 
 ## One-Time Effects
 

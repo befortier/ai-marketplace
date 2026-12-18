@@ -157,7 +157,7 @@ func markSeen(_ ids: Set<Item.ID>) async throws -> Bool   // true iff something 
 
 ## Storage Roots Are Injected
 
-A type never reaches for `UserDefaults.standard` or `FileManager.default`. Inject the root, so tests get isolated state:
+A type never names `UserDefaults.standard` or `FileManager.default`; it takes the root by injection, so tests get isolated state. Only the injection site (the app's composition code) passes `.standard` / `.default`:
 
 ```swift
 // Don't — a global root inside the type; tests share real state
@@ -220,7 +220,7 @@ Name any type that holds state `<Thing>Store`, never `Manifest`, `InFlight` or `
 | Events are an `AsyncStream` of `{ id, phase }` | Any number of consumers; cancellation ends the subscription |
 | Throw from accessors when opening can fail | An empty stream hides real failures |
 | Mutations return whether they transitioned | Callers act exactly once on real changes |
-| Inject `UserDefaults` and file-system roots | Tests isolate state; no global writes |
+| Inject `UserDefaults` and file-system roots; only the injection site names `.standard` / `.default` | Tests isolate state; no global writes |
 
 ## Testing
 

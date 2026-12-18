@@ -6,7 +6,7 @@ Mappers convert DTOs into domain models. This is where raw API strings become ty
 - Planning Phase — the field-by-field plan to present first
 - Core Shape
 - Where It Lives
-- Composing Sub-Mappers — required init params + `+Init.swift`
+- Composing Sub-Mappers
 - Error Handling
 - Naming / Rules
 - Testing
@@ -109,7 +109,7 @@ Wire/
 
 ## Composing Sub-Mappers
 
-Inject dependent mappers through the designated init. Every one is required, with no default values; a convenience init in `<Type>+Init.swift` supplies the defaults:
+Inject dependent mappers via init for testability. They are pure and package-internal, so they default to their implementations:
 
 ```swift
 public struct DefaultQuestSectionMapper: QuestSectionMapping {
@@ -117,18 +117,11 @@ public struct DefaultQuestSectionMapper: QuestSectionMapping {
     private let tieredQuestMapper: any TieredQuestMapping
 
     public init(
-        basicQuestMapper: any BasicQuestMapping,
-        tieredQuestMapper: any TieredQuestMapping
+        basicQuestMapper: any BasicQuestMapping = DefaultBasicQuestMapper(),
+        tieredQuestMapper: any TieredQuestMapping = DefaultTieredQuestMapper()
     ) {
         self.basicQuestMapper = basicQuestMapper
         self.tieredQuestMapper = tieredQuestMapper
-    }
-}
-
-// DefaultQuestSectionMapper+Init.swift
-extension DefaultQuestSectionMapper {
-    public init() {
-        self.init(basicQuestMapper: DefaultBasicQuestMapper(), tieredQuestMapper: DefaultTieredQuestMapper())
     }
 }
 ```
@@ -165,7 +158,7 @@ public enum PointPassLandingMappingError: Error, Hashable {
 | String→enum here, not in DTO | DTOs stay stable; mapper absorbs change |
 | `?? .fallback` not `?? .specificCase` | Single source of truth for soft defaults |
 | `compactMap` for optional items | Gracefully skip invalid collection entries |
-| Required init params; defaults in `+Init.swift` | Every dependency is visible where it is wired; callers still get a one-line init |
+| Sub-mappers default to their `Default…` implementations | The app's wiring never builds them |
 | Present mapping plan before generating | User can intervene on terminal vs soft-default decisions |
 
 ## Testing

@@ -5,7 +5,7 @@ Domain models represent normalized, validated business data. They're the canonic
 ## Contents
 - Core Shape
 - Enums in Domain Models — `unknown(String)`, `.fallback`
-- Shape Decisions — few types, no framework types, optional vs failure
+- Shape Decisions — data-layer rules; type shape lives in state-modeling
 - Nested Types via Extensions
 - Rules
 - Testing — stub factories
@@ -73,11 +73,10 @@ Usage in the mapper: `mapColor(dto.color) ?? .fallback` — not `?? .blue`.
 
 ## Shape Decisions
 
-Before you add a `Bool`, an optional, a kind field, a default parameter value or a `default:` case to a model, apply the `swift-state-modeling:state-modeling` skill. The rules below are the data-layer ones.
+Type-shape rules (optionals, flags, defaults, kinds) live in the `swift-state-modeling:state-modeling` skill. These are the data-layer ones.
 
 - **Few types.** Each model has a consumer that needs it. A type that only carries data across a boundary is a transport type: name it as one (`<Thing>DTO`, `<Thing>Record`, `<Thing>Request`). One type is never both the DTO and the domain model.
-- **Package APIs expose domain types, not framework types.** No `AVURLAsset`, `PHAsset` or other framework objects in a public signature. Map to a model at the package edge. If a caller must hold the framework object (to play it), expose a protocol that the app's framework type conforms to.
-- **`Model?` means absent, never failed; a failure throws a typed error with the reason.** The Do/Don't pair lives in `swift-state-modeling:state-modeling` (models reference).
+- **Package APIs expose domain types, not framework types.** No `AVURLAsset`, `PHAsset` or other framework objects in a public signature. Map to a model at the package edge.
 - **IDs are `let id: String`, referenced as `Model.ID`.** `Identifiable` provides the alias — no ID newtypes.
 - **Domain models are not `Codable`.** Wire coding belongs to DTOs and storage records.
 - **Prefer a `source` enum with associated values over parallel optional fields:**
@@ -131,15 +130,10 @@ extension PointPassLanding {
 | Value types only (struct/enum) | Predictable equality and copying |
 | `unknown(String)` case on enums | Handles unrecognized API values without crashing |
 | `.fallback` static on soft-defaultable enums | Single source of truth for default value |
-| `Model?` for absence only; failures throw a typed error with the reason | `nil` hides why it failed |
-| Few types; transport types named as transport | Each fact has one model; DTOs and records stay at the edges |
-| No framework types (`AVURLAsset`, `PHAsset`) in package APIs | Callers stay testable and decoupled from the framework |
-| Not `Codable` | Wire coding belongs to DTOs and records |
-| `source` enum over parallel optionals | Invalid combinations can't exist |
 
 ## Testing
 
-Domain models get no tests of their own. Write the stub factories that other test files depend on. Stub factories are test-only, so they keep default argument values; production inits take none.
+Domain models get no tests of their own. Write the stub factories that other test files depend on. Stub factories are test-only, so they keep default argument values.
 
 ```swift
 // PointPassLanding+Stub.swift
