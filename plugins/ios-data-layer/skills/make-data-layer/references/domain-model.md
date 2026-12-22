@@ -2,6 +2,14 @@
 
 Domain models represent normalized, validated business data. They're the canonical types consumed by repositories, view models, and use cases.
 
+## Contents
+- Core Shape
+- Enums in Domain Models — `unknown(String)`, `.fallback`
+- Shape Decisions — data-layer rules; type shape lives in state-modeling
+- Nested Types via Extensions
+- Rules
+- Testing — stub factories
+
 ## Core Shape
 
 ```swift
@@ -12,6 +20,7 @@ public struct PointPassLanding: Sendable, Hashable, Identifiable {
     public let rewards: [Reward]
     public let status: LandingStatus
     public let imageURL: URL?
+    public let startDate: Date
 
     public init(
         id: String,
@@ -19,7 +28,8 @@ public struct PointPassLanding: Sendable, Hashable, Identifiable {
         progress: Progress,
         rewards: [Reward],
         status: LandingStatus,
-        imageURL: URL?
+        imageURL: URL?,
+        startDate: Date
     ) {
         self.id = id
         self.title = title
@@ -27,6 +37,7 @@ public struct PointPassLanding: Sendable, Hashable, Identifiable {
         self.rewards = rewards
         self.status = status
         self.imageURL = imageURL
+        self.startDate = startDate
     }
 }
 ```
@@ -62,7 +73,10 @@ Usage in the mapper: `mapColor(dto.color) ?? .fallback` — not `?? .blue`.
 
 ## Shape Decisions
 
-- **Prefer `Model?` over result wrappers.** An absent value with a one-line doc beats a `ModelLookupResult`-style wrapper type.
+Type-shape rules (optionals, flags, defaults, kinds) live in the `swift-state-modeling:state-modeling` skill. These are the data-layer ones.
+
+- **Few types.** Each model has a consumer that needs it. A type that only carries data across a boundary is a transport type: name it as one (`<Thing>DTO`, `<Thing>Record`, `<Thing>Request`). One type is never both the DTO and the domain model.
+- **Package APIs expose domain types, not framework types.** No `AVURLAsset`, `PHAsset` or other framework objects in a public signature. Map to a model at the package edge.
 - **IDs are `let id: String`, referenced as `Model.ID`.** `Identifiable` provides the alias — no ID newtypes.
 - **Domain models are not `Codable`.** Wire coding belongs to DTOs and storage records.
 - **Prefer a `source` enum with associated values over parallel optional fields:**
@@ -116,13 +130,10 @@ extension PointPassLanding {
 | Value types only (struct/enum) | Predictable equality and copying |
 | `unknown(String)` case on enums | Handles unrecognized API values without crashing |
 | `.fallback` static on soft-defaultable enums | Single source of truth for default value |
-| `Model?` over result-wrapper types | Absence is already expressive |
-| Not `Codable` | Wire coding belongs to DTOs and records |
-| `source` enum over parallel optionals | Invalid combinations can't exist |
 
 ## Testing
 
-Domain models are simple value types — testing focuses on stub factories that other test files depend on:
+Domain models get no tests of their own. Write the stub factories that other test files depend on. Stub factories are test-only, so they keep default argument values.
 
 ```swift
 // PointPassLanding+Stub.swift
@@ -133,7 +144,8 @@ extension PointPassLanding {
         progress: Progress = .stub(),
         rewards: [Reward] = [],
         status: LandingStatus = .active,
-        imageURL: URL? = nil
+        imageURL: URL? = nil,
+        startDate: Date = Date(timeIntervalSince1970: 1_735_689_600)  // 2025-01-01T00:00:00Z
     ) -> PointPassLanding {
         .init(
             id: id,
@@ -141,7 +153,8 @@ extension PointPassLanding {
             progress: progress,
             rewards: rewards,
             status: status,
-            imageURL: imageURL
+            imageURL: imageURL,
+            startDate: startDate
         )
     }
 }
@@ -169,11 +182,11 @@ extension PointPassLandingDTO {
         .init(
             seasonID: seasonID,
             title: title,
-            status: status,
-            startDate: startDate,
-            imageURL: imageURL,
             progress: .init(current: 3, total: 10),
-            rewards: rewards
+            rewards: rewards,
+            status: status,
+            imageURL: imageURL,
+            startDate: startDate
         )
     }
 }

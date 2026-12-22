@@ -27,7 +27,7 @@
     {
       "name": "ios-view-architecture",
       "description": "iOS SwiftUI view architecture patterns including ViewState, ViewModel, Mapper, loading states, and navigation. Use when building new features or views in a SwiftUI project.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "source": "./plugins/ios-view-architecture",
       "author": {
         "name": "befortier"
@@ -123,7 +123,7 @@
     {
       "name": "ios-data-layer",
       "description": "iOS data layer patterns — DTO, domain model, mapper, repository, network service, and AsyncStream store. Use when building or scaffolding a data layer for an iOS feature.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "source": "./plugins/ios-data-layer",
       "author": {
         "name": "befortier"
@@ -184,7 +184,7 @@
     {
       "name": "swift-modularization",
       "description": "Conventions for structuring a Swift app into SwiftPM packages: infrastructure vs domain clusters, protocol/Live splits, dependency direction, and a thin composition root. Use when organizing modules, adding a feature, or deciding where code lives.",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "source": "./plugins/swift-modularization",
       "author": {
         "name": "befortier"
@@ -200,9 +200,30 @@
       ]
     },
     {
+      "name": "swift-state-modeling",
+      "description": "Shape Swift view states, domain models and DTOs so invalid states cannot be written: enums over Bool pairs, no sentinels, exhaustive switches, required parameters, one fact in one place, thrown errors instead of a failure nil. Use when adding a Bool, an optional, a .none or .empty case, a kind field, a default: branch or a defaulted parameter.",
+      "version": "1.0.0",
+      "source": "./plugins/swift-state-modeling",
+      "author": {
+        "name": "befortier"
+      },
+      "keywords": [
+        "ios",
+        "swift",
+        "state-modeling",
+        "enum",
+        "optional",
+        "option-set",
+        "associated-values",
+        "exhaustive-switch",
+        "view-state",
+        "domain-model"
+      ]
+    },
+    {
       "name": "swift-mocking",
       "description": "Using the swift-mocking package (@Mocked macro) to generate protocol mocks for Swift unit tests. Use when mocking protocols, stubbing dependencies, or asserting on invocations in Swift tests.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "source": "./plugins/swift-mocking",
       "author": {
         "name": "befortier"
@@ -266,7 +287,7 @@
     {
       "name": "ios-join-async-stream",
       "description": "Combine multiple AsyncStream sources into a single mapped output stream using the combineLatest pattern. Use when joining repository/store streams or merging async sources in Swift.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "source": "./plugins/ios-join-async-stream",
       "author": {
         "name": "befortier"
@@ -284,7 +305,7 @@
     {
       "name": "ios-use-case",
       "description": "Encapsulate business logic as a Sendable struct conforming to a protocol and invoked via callAsFunction(), with the DefaultXxxUseCase naming convention. Use when creating or injecting a use case in Swift.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "source": "./plugins/ios-use-case",
       "author": {
         "name": "befortier"
@@ -302,7 +323,7 @@
     {
       "name": "ios-container",
       "description": "Defines the container pattern — a Sendable holder with no functions and mutable state behind a Mutex, holding a domain's scope-lived in-memory state (a store/cache or a live subscription). Use when creating a container, deciding where to hold in-memory state, or choosing between holding state versus composing a stateless dependency on access.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "source": "./plugins/ios-container",
       "author": {
         "name": "befortier"
@@ -321,7 +342,7 @@
     {
       "name": "ios-composition",
       "description": "Compose the dependency graph and infer the navigation tree in the main app using stateless enum composers, from feature containers, app sessions, and local state — packages defer composition and navigation upward. Composition is wiring + navigation only: no logic, analytics, or network calls. Use when wiring a feature's dependencies into the app or deciding where the navigation tree lives.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "source": "./plugins/ios-composition",
       "author": {
         "name": "befortier"
@@ -339,8 +360,8 @@
     },
     {
       "name": "ios-feature-builder",
-      "description": "Plan-only orchestrator for building a new iOS feature end-to-end. Walks an approval-gated, ordered flow — modularization, view architecture, data layer, use cases, container, composition — and delegates each step to its specialist skill, ending in a comprehensive handoff plan. Use when starting a brand-new iOS feature and you want a reviewed plan before any code is written.",
-      "version": "1.0.0",
+      "description": "Plan-only orchestrator for building a new iOS feature end-to-end. Walks an approval-gated, ordered flow — modularization, view architecture, data layer, use cases, container, composition, strings, tests, PR stack, skill audit — and delegates each step to its specialist skill, ending in a comprehensive handoff plan. Use when starting a brand-new iOS feature and you want a reviewed plan before any code is written.",
+      "version": "1.1.0",
       "source": "./plugins/ios-feature-builder",
       "author": {
         "name": "befortier"

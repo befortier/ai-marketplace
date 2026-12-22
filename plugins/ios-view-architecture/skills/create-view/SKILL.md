@@ -1,6 +1,6 @@
 ---
 name: create-view
-description: Scaffold a new iOS SwiftUI feature following a consistent architecture — ViewModel, ViewState, Mapper, loading states, and navigation. Use when creating a new view, feature, or screen in a SwiftUI project.
+description: Scaffolds iOS SwiftUI features in a consistent architecture — ViewModel, ViewState, Mapper, loading and error states, previews, and navigation. Use when creating a new view, feature, or screen in a SwiftUI project, or when adding state, actions, or one-time effects to an existing ViewModel or view.
 ---
 
 # Create View
@@ -25,9 +25,11 @@ MyFeature/
 ├── MyFeatureView.swift              # SwiftUI view (stateless, receives ViewState)
 ├── MyFeatureViewModel.swift         # Owns state, handles actions, orchestrates
 ├── MyFeatureViewState.swift         # Immutable value types the view renders
+├── MyFeatureViewState+Preview.swift # `#if DEBUG` static fixtures for the #Previews
+├── MyFeatureAction.swift            # Exit action; omit for a payload-free single exit
 ├── MyFeatureNavigationDestination.swift # Multi-destination only; omit for single-exit
 └── Mapper/
-    ├── MyFeatureViewStateMapper.swift
+    ├── MyFeatureViewStateMapping.swift      # Protocol
     └── DefaultMyFeatureViewStateMapper.swift
 ```
 
@@ -45,7 +47,7 @@ For sub-views, place them under `Views/` — see [File Structure](#file-structur
 - No published navigation state; navigation payloads are a `NavigationDestination` enum (`Sendable, Hashable`)
 - Feature never navigates itself
 
-**3. Mapper** — Read [references/mapper.md](references/mapper.md). Protocol + default impl; `Sendable`; domain in, view state out; injected into ViewModel.
+**3. Mapper** — Read [references/mapper.md](references/mapper.md). `MyFeatureViewStateMapping` protocol + `DefaultMyFeatureViewStateMapper`; `Sendable`; domain in, view state out; injected into ViewModel.
 
 **4. ViewModel** — Read [references/view-model.md](references/view-model.md). `@MainActor final class ObservableObject`; `@Published private(set) viewState` is the **only** stored state; dependencies as protocols; async handlers, one per view layer — the view owns task lifetimes.
 
@@ -53,9 +55,11 @@ For sub-views, place them under `Views/` — see [File Structure](#file-structur
 
 **6. Views** — Read [references/view.md](references/view.md). Key rules:
 - Only the root view holds `@StateObject`
-- Every child view is stateless: `(viewState:, onAction:)` — data in, actions out
+- Every child view is stateless: `(viewState:, onAction:)` — data in, actions out. Red flag: a child view that stores a ViewModel, or that filters, sorts or derives display values (the mapper does that)
 - Action enum per view layer; parents wrap child actions before routing to ViewModel
 - Bodies under 30 lines; extract sections as `@ViewBuilder` computed properties
+- Lists and sections stay non-generic about row parts. When a row needs a caller-supplied part (a trailing menu, a badge), make the **row** generic over that slot and give the list/section a row builder `(RowViewState) -> Row`; the caller composes the row. Do not thread slot generics through list or section types.
+- One `#Preview` per visual state, fixtures in `<X>ViewState+Preview.swift` — read [references/previews.md](references/previews.md)
 
 ## File Structure
 
@@ -86,7 +90,7 @@ For an engine-style view target (one VM, many phases) the layout is more structu
 
 ## Guidelines
 
-- **Scan the project first.** Match existing naming conventions and patterns before generating.
+- **Scan the project first.** Use existing names and layout when you edit existing code. A NEW type follows this skill, not a neighbour's legacy pattern (flat flags, statics, a `Mapper` protocol).
 - **Don't over-generate.** A static info view doesn't need a Mapper or NavigationDestination.
 - **Actions bubble up, state flows down.** Views never mutate state directly.
 - **Each sub-view gets only its slice.** Don't pass the full screen state to a child.

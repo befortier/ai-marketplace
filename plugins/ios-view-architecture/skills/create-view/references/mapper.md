@@ -8,45 +8,58 @@ The Mapper transforms domain models into view state. It is the only place where 
 - [Where It Lives](#where-it-lives)
 - [Reusable Component Mappers](#reusable-component-mappers)
 - [Injection](#injection)
+- [Feature Flags That Only Hide or Show UI](#feature-flags-that-only-hide-or-show-ui)
 - [Mapping Errors](#mapping-errors)
 - [Rules](#rules)
 
 ## Core Shape
 
+The protocol is `<X>ViewStateMapping`; the implementation is `Default<X>ViewStateMapper`. `map` does not throw (for the one exception, see [Mapping Errors](#mapping-errors)).
+
 ```swift
-public protocol MyViewStateMapper: Sendable {
-    func map(_ model: MyDomainModel) throws -> MyViewState
+@Mocked
+public protocol MyViewStateMapping: Sendable {
+    func map(_ model: MyDomainModel) -> MyViewState
+    func map(_ error: LoadError) -> ErrorViewState
 }
 
-public struct DefaultMyViewStateMapper: MyViewStateMapper {
-    public func map(_ model: MyDomainModel) throws -> MyViewState {
+public struct DefaultMyViewStateMapper: MyViewStateMapping {
+    public init() {}
+
+    public func map(_ model: MyDomainModel) -> MyViewState {
         MyViewState(
             title: model.name,
             isButtonEnabled: model.status == .active
         )
     }
+
+    public func map(_ error: LoadError) -> ErrorViewState {
+        ErrorViewState(title: "Something went wrong", message: "Try again.", retryButtonTitle: "Retry")
+    }
 }
 ```
+
+Map with a mapper, never with an `init(from:)` extension on a view state or model: an init hides the mapping from injection and tests.
 
 ## Where It Lives
 
 ```
 MyFeature/
 └── Mapper/
-    ├── MyViewStateMapper.swift         // Protocol
+    ├── MyViewStateMapping.swift        // Protocol
     └── DefaultMyViewStateMapper.swift  // Implementation
 ```
 
-For complex screens, split into sub-mappers per section:
+When a mapper builds more than one sub-ViewState, split it: one sub-mapper per sub-ViewState, injected into the parent mapper.
 
 ```
 Mapper/
-├── MyViewStateMapper.swift
+├── MyViewStateMapping.swift
 ├── DefaultMyViewStateMapper.swift
-├── HeaderViewStateMapper.swift
+├── DefaultHeaderViewStateMapper.swift
 └── Sections/
-    ├── SectionAMapper.swift
-    └── SectionBMapper.swift
+    ├── DefaultSectionAViewStateMapper.swift
+    └── DefaultSectionBViewStateMapper.swift
 ```
 
 ## Reusable Component Mappers
@@ -58,18 +71,17 @@ SharedComponents/
 ├── RewardBadge/
 │   ├── RewardBadgeView.swift
 │   ├── RewardBadgeViewState.swift
-│   └── RewardBadgeViewStateMapper.swift   // Lives with the component
+│   ├── RewardBadgeViewStateMapping.swift          // Lives with the component
+│   └── DefaultRewardBadgeViewStateMapper.swift
 ```
 
-Other mappers inject it as a dependency:
+Other mappers inject it as a dependency. The designated init takes it as a required parameter:
 
 ```swift
-public struct ItemDetailViewStateMapper: ItemDetailViewStateMapping {
+public struct DefaultItemDetailViewStateMapper: ItemDetailViewStateMapping {
     private let badgeMapper: any RewardBadgeViewStateMapping
 
-    public init(
-        badgeMapper: any RewardBadgeViewStateMapping = RewardBadgeViewStateMapper()
-    ) {
+    public init(badgeMapper: any RewardBadgeViewStateMapping) {
         self.badgeMapper = badgeMapper
     }
 
@@ -82,21 +94,50 @@ public struct ItemDetailViewStateMapper: ItemDetailViewStateMapping {
 }
 ```
 
+The default wiring lives in a convenience init in `<Type>+Init.swift`, never as a default argument:
+
+```swift
+// DefaultItemDetailViewStateMapper+Init.swift
+extension DefaultItemDetailViewStateMapper {
+    public init() {
+        self.init(badgeMapper: DefaultRewardBadgeViewStateMapper())
+    }
+}
+```
+
 ## Injection
 
-The Mapper is injected into the ViewModel as a protocol dependency:
+The Mapper is injected into the ViewModel as a protocol dependency, as a required parameter with no default value:
 
 ```swift
 final class ViewModel: ObservableObject {
-    private let mapper: any MyViewStateMapper
+    private let mapper: any MyViewStateMapping
 
-    init(mapper: any MyViewStateMapper = DefaultMyViewStateMapper()) { ... }
+    init(mapper: any MyViewStateMapping) { ... }
+}
+```
+
+## Feature Flags That Only Hide or Show UI
+
+If a feature flag only decides whether some UI shows, the mapper takes it as an init `Bool`; composition reads the flag, and use cases and views never do. Any behavior behind the flag is not UI-only: see the `ios-use-case:use-case` skill, feature flags reference.
+
+```swift
+public struct DefaultRowViewStateMapper: RowViewStateMapping {
+    private let showsUnreadBadge: Bool
+
+    public init(showsUnreadBadge: Bool) {
+        self.showsUnreadBadge = showsUnreadBadge
+    }
+
+    public func map(_ item: Item) -> RowViewState {
+        RowViewState(title: item.title, showsUnreadBadge: showsUnreadBadge && item.isUnread)
+    }
 }
 ```
 
 ## Mapping Errors
 
-Define a typed error for mapping failures rather than using a generic one:
+If the domain model can hold a value the view cannot render, `map` throws a typed error instead of a generic one: `func map(_ model: MyDomainModel) throws(MyMappingError) -> MyViewState`. The caller maps the error to its failure view state.
 
 ```swift
 enum MyMappingError: Error {
@@ -109,7 +150,11 @@ enum MyMappingError: Error {
 
 | Rule | Why |
 |------|-----|
-| Protocol + default implementation | Enables mock injection in tests |
+| `<X>ViewStateMapping` protocol + `Default<X>ViewStateMapper` | Enables mock injection in tests |
 | Mapper conforms to `Sendable` | May be called from async contexts |
 | No domain types leak into ViewState | Views are isolated from API changes |
-| Mapping errors are typed | Callers can handle specific failures |
+| A mapper, never an `init(from:)` on a view state or model | The mapping stays injectable and testable |
+| One sub-mapper per sub-ViewState | Each mapper stays small, with a small test surface |
+| Dependencies are required init parameters; defaults live in `+Init` | No hidden wiring in the designated init |
+| A flag that only hides UI is a mapper init `Bool` | One layer decides visibility |
+| `map` does not throw, except a typed error for unrenderable input | Callers handle specific failures |

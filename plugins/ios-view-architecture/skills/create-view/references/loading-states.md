@@ -49,7 +49,7 @@ public enum FailableLoadingState<Loading, Success, Failure: Error> {
 }
 ```
 
-The `Failure` parameter carries a **renderable** error view state — the ViewModel maps its typed error into presentation data before wrapping it, exactly as it maps success:
+The `Failure` parameter carries a **renderable** error view state — the ViewModel asks the mapper to map its typed error into presentation data before wrapping it, exactly as it maps success:
 
 ```swift
 @Published private(set) var viewState: FailableLoadingState<Nothing, MyContentViewState, ErrorViewState>
@@ -66,12 +66,12 @@ case .success(let content):
 case .failure(let error):
     ErrorView(
         viewState: error,
-        onRetry: { Task { await viewModel.retry() } }
+        onRetry: { loadAttempt += 1 }   // restarts .task(id: loadAttempt)
     )
 }
 ```
 
-> `ErrorViewState` must conform to `Error` to slot into the `Failure` position (`FailableLoadingState<Loading, Success, Failure: Error>`). Conform it explicitly. If you prefer to keep the typed domain error in the enum, use `FailableLoadingState<Nothing, MyContentViewState, LoadError>` instead and map `LoadError` → `ErrorViewState` inside the view via the Mapper — but carrying the renderable state directly keeps the view free of mapping logic.
+> `ErrorViewState` must conform to `Error` to slot into the `Failure` position (`FailableLoadingState<Loading, Success, Failure: Error>`). Conform it explicitly. The mapper owns the mapping: `func map(_ error: LoadError) -> ErrorViewState`.
 
 ### The failure case is a real, renderable view state
 

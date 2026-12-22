@@ -2,6 +2,13 @@
 
 Each domain gets its own service — a stateless struct that hits the API and returns DTOs.
 
+## Contents
+- Core Shape
+- Endpoints
+- Tuned Values — on the request
+- Where It Lives / Naming / Rules
+- Testing
+
 ## Core Shape
 
 Feature services inject `NetworkService` from NetworkKit and define their own endpoint types:
@@ -53,6 +60,22 @@ struct GetPointPassDetailsEndpoint: GetEndpoint {
 
 **Scan the target package** for `NetworkService` usage and the project's `BaseURL` cases before generating. If NetworkKit is not present, use the `create-network-layer` agent to scaffold it first.
 
+## Tuned Values
+
+**A tuned value rides on the request.** A value tuned per caller or remotely (a page limit, a batch size) is a request parameter at every layer: service, repository, use case. It is never an init parameter of the service or repository, nor a static read in a leaf. The package owns the type and its default:
+
+```swift
+public struct RewardPageLimit: Sendable, Hashable {
+    public let value: Int
+    public init(value: Int) { self.value = value }
+    public static let `default` = RewardPageLimit(value: 50)
+}
+
+// Each layer takes it per request
+func getRewards(after cursor: String?, limit: RewardPageLimit) async throws -> RewardPageDTO  // service
+func loadRewards(after cursor: String?, limit: RewardPageLimit) async throws -> RewardPage    // repository
+```
+
 ## Where It Lives
 
 ```
@@ -81,10 +104,11 @@ Endpoint naming: `Get<Resource>Endpoint`, `Post<Resource>Endpoint`, `Delete<Reso
 | One service per domain | Prevents god-service bloat |
 | Inject `any NetworkService` | Mockable in tests without touching HTTP |
 | One endpoint type per call | Keeps request configs explicit and testable |
+| Tuned values are request params with a package `static let default` | One default; the caller picks the value per request |
 
 ## Testing
 
-Verify the correct endpoint is built and `NetworkService` is called:
+Assert the endpoint the service passed, not only that `NetworkService` was called:
 
 ```swift
 @Suite
@@ -103,19 +127,10 @@ struct RemotePointPassServiceTests {
 
         let result = try await sut.getLanding()
 
-        #expect(networkServiceMock._fetch.callCount == 1)
-        let endpoint = networkServiceMock._fetch.lastInvocation?.endpoint as? GetPointPassLandingEndpoint
-        #expect(endpoint != nil)
+        let invocation = try #require(networkServiceMock._fetch.lastInvocation)
+        let endpoint = try #require(invocation.endpoint as? GetPointPassLandingEndpoint)
+        #expect(endpoint.path == "/api/v1/pointpass/landing")
         #expect(result == expectedDTO)
-    }
-
-    @Test("getLanding propagates network errors")
-    func getLandingError() async {
-        networkServiceMock._fetch.implementation = .throws(NetworkError.serverError(500))
-
-        await #expect(throws: NetworkError.serverError(500)) {
-            try await sut.getLanding()
-        }
     }
 }
 ```

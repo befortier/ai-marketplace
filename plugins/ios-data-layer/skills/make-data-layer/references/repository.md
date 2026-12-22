@@ -2,6 +2,13 @@
 
 Repositories coordinate the data flow: fetch from service, map to domain, persist in store. They're the boundary that the rest of the app talks to.
 
+## Contents
+- Core Shape
+- Fetch-and-Return Variant
+- Surface — what a repository exposes
+- Where It Lives / Naming / Rules
+- Testing
+
 ## Core Shape
 
 ```swift
@@ -18,7 +25,7 @@ public struct DefaultPointPassRepository: PointPassRepository {
 
     public init(
         service: any PointPassService,
-        mapper: any PointPassLandingMapping = PointPassLandingMapper(),
+        mapper: any PointPassLandingMapping = DefaultPointPassLandingMapper(),
         store: any PointPassStore
     ) {
         self.service = service
@@ -38,6 +45,8 @@ public struct DefaultPointPassRepository: PointPassRepository {
 }
 ```
 
+The init takes every app-supplied dependency with no default values; the package's pure mapper defaults to its implementation.
+
 ## Fetch-and-Return Variant
 
 When the caller needs the result directly (no store):
@@ -54,12 +63,17 @@ public struct DefaultPointPassRepository: PointPassRepository {
 }
 ```
 
+## Surface
+
+- **Expose only the operations consumers call today.** Each method has a caller; no speculative load/apply/remove set.
+- **One call does the whole job.** If a caller would call the repository and then its store, or the repository twice, for one outcome, make it one repository method that returns what the caller needs.
+
 ## Where It Lives
 
 ```
 Repository/
-├── <Domain>Repository.swift            (protocol)
-└── Default<Domain>Repository.swift     (implementation)
+├── <Domain>Repository.swift             (protocol)
+└── Default<Domain>Repository.swift      (implementation)
 ```
 
 ## Naming
@@ -74,14 +88,17 @@ Repository/
 |------|-----|
 | `@Mocked` protocol | Auto-generates test mocks |
 | Protocol dependencies with `any` | Enables mock injection |
-| Default mapper in init | Callers only need to provide service + store |
+| No default values on app-supplied dependencies; the pure mapper may default | The app wires what it owns; it never builds the mapper |
+| Only the operations consumers call today | Surface area is maintenance cost |
+| One call per outcome | Callers never coordinate the repository and its store |
+| Tuned values (page limits) are method params, never init params | The value is chosen per request |
 | Thin orchestration | No business logic — that belongs in use cases |
 | `async throws` for network methods | Propagates errors to caller |
 | Struct preferred | Simpler than class; use `final class` only if reference semantics needed |
 
 ## Testing
 
-Verify service→mapper→store orchestration and error propagation:
+Verify service→mapper→store orchestration and error propagation. Skip pass-through methods (`stream` returns the store's stream): there is nothing to test.
 
 ```swift
 @Suite
@@ -108,8 +125,8 @@ struct DefaultPointPassRepositoryTests {
 
         try await sut.refresh()
 
-        #expect(serviceMock._getLanding.callCount == 1)
-        #expect(mapperMock._map.callCount == 1)
+        let mappedDTO = try #require(mapperMock._map.lastInvocation)
+        #expect(mappedDTO == dto)
         let storedModel = try #require(storeMock._upsert.lastInvocation)
         #expect(storedModel == model)
     }

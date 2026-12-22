@@ -1,5 +1,12 @@
 # Infrastructure packages
 
+## Contents
+- What counts as infrastructure
+- One package per capability
+- The abstraction / `Live` split
+- When to split (and when not to)
+- Infra behavior lives in the infra layer
+
 ## What counts as infrastructure
 
 A cross-cutting technical capability that is provider- and domain-agnostic — nothing
@@ -51,3 +58,9 @@ dependency, give it the abstraction + `Live` target pair. If nothing needs to in
 (e.g. pure `Sendable` utilities), a single target is enough. Add the `Live` target when a
 real consumer or test requires injection, not speculatively — but it stays a target in
 the same area package either way.
+
+## Infra behavior lives in the infra layer
+
+Code that several infrastructure consumers need, and that is not specific to one feature,
+gets one clean integration in the infrastructure package. Do not rebuild it downstream in
+each feature.

@@ -2,6 +2,14 @@
 
 Persistent stores convert between storage records (Realm objects, managed objects) and domain models. One mapper type owns **both** directions.
 
+## Contents
+- Core Shape
+- Both Directions on One Type
+- Kind Strings Are Shared Raw-Value Enums
+- Encode Failures — fatal throws, non-fatal skips and logs
+- Mocking / Rules
+- Testing
+
 ## Core Shape
 
 ```swift
@@ -13,7 +21,7 @@ protocol ItemRecordMapping {
     func record(from model: Item) throws -> ItemRecord
 }
 
-struct ItemRecordMapper: ItemRecordMapping {
+struct DefaultItemRecordMapper: ItemRecordMapping {
     func model(from record: ItemRecord) throws -> Item {
         guard let kind = ItemKindRecordValue(rawValue: record.kind)?.domain else {
             throw ItemRecordMappingError.unknownKind(record.kind)
@@ -42,7 +50,7 @@ extension Item {
 }
 
 // Do — one protocol + struct owning both directions
-struct ItemRecordMapper: ItemRecordMapping { ... }
+struct DefaultItemRecordMapper: ItemRecordMapping { ... }
 ```
 
 ## Kind Strings Are Shared Raw-Value Enums
@@ -73,15 +81,55 @@ enum ItemKindRecordValue: String {
 
 Never write `record.kind = "standard"` in the encode path and `switch record.kind { case "standard": ... }` in the decode path.
 
-## Encode Failures Are Analytics Events
+## Encode Failures
 
-When encoding for storage can fail (e.g. JSON-encoding a payload field), don't swallow it — record an analytics event at the store and skip the write, so the failure is visible in production:
+Stores never log. Whether an encode failure is fatal decides who reports it.
+
+**Fatal** — the item cannot be stored. The store skips the write and throws a typed error; the calling use case records it:
 
 ```swift
+enum ItemRecordError: Error {
+    case encodeFailed(id: Item.ID, underlying: any Error)
+}
+
+// Store — throws, never logs
+let record: ItemRecord
 do {
-    realm.add(try mapper.record(from: model), update: .modified)
+    record = try mapper.record(from: model)
 } catch {
-    analytics.recordEncodeFailure(id: model.id, error: error)
+    throw ItemRecordError.encodeFailed(id: model.id, underlying: error)
+}
+realm.add(record, update: .modified)
+
+// Calling use case — records the event, then goes on without the write
+do {
+    try await repository.save(item)
+} catch ItemRecordError.encodeFailed(let id, let underlying) {
+    analytics.recordEncodeFailure(id: id, error: underlying)
+}
+```
+
+**Non-fatal** — the rest is still useful. The mapper skips the bad field or item, logs through an injected logger protocol, and returns the rest:
+
+```swift
+@Mocked
+protocol ItemMappingLogging: Sendable {
+    func skippedRecord(id: String, error: any Error)
+}
+
+struct DefaultItemRecordMapper: ItemRecordMapping {
+    let logger: any ItemMappingLogging
+
+    func models(from records: [ItemRecord]) -> [Item] {
+        records.compactMap { record in
+            do {
+                return try model(from: record)
+            } catch {
+                logger.skippedRecord(id: record.id, error: error)
+                return nil
+            }
+        }
+    }
 }
 ```
 
@@ -96,7 +144,8 @@ Records are thread-confined, so the mapping protocol can't be checked `Sendable`
 | One mapper owns both directions | Split directions drift apart silently |
 | Protocol + struct — never `init(record:)` extensions | Keeps conversion injectable and testable |
 | Kind strings via shared raw-value enums | Write and parse can't diverge |
-| Encode failures are analytics events, not swallowed | Dropped writes must be visible in production |
+| Fatal encode failure: the store throws `<X>RecordError.encodeFailed`; the use case records it | Stores never log; dropped writes stay visible in production |
+| Non-fatal: the mapper skips the item and logs through an injected `@Mocked` logger | The rest of the data still loads; the skip stays visible |
 | `@Mocked(sendableConformance: .unchecked)` with a rationale comment | Records are thread-confined; the compiler can't check it |
 
 ## Testing
@@ -106,7 +155,7 @@ Round-trip both directions and cover the unknown-kind path:
 ```swift
 @Suite
 struct ItemRecordMapperTests {
-    private let sut = ItemRecordMapper()
+    private let sut = DefaultItemRecordMapper()
 
     @Test("model round-trips through a record")
     func roundTrip() throws {
